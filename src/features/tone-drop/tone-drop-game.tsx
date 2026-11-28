@@ -5,30 +5,24 @@ import React, {
   useEffect,
   useRef,
   useCallback,
-  useMemo,
-  KeyboardEvent,
-  TouchEvent,
+  type TouchEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
-import { useAuth } from '@/hooks/use-auth'
-import { useScoreSubmit } from '@/hooks/use-score-submit'
-import { useSound } from '@/hooks/use-sound'
-import { getGameConfig } from '@/config/games'
+import { useAuth } from '@/features/auth/use-auth'
+import { useScoreSubmit } from '@/features/auth/use-score-submit'
+import { useSound } from '@/lib/sound/sound-context'
+import type { SoundId } from '@/lib/sound/sound-types'
 import {
   LANE_COUNT,
   HIT_WINDOW_MS,
-  MAX_NOTE_SCORE,
-  DEFAULT_DURATION_MS,
-  QUICK_DURATION_MS,
-  DIFFICULTY_BPM,
-  NOTE_FREQUENCIES,
   LANE_KEYS,
   LANE_SOLFEGE,
   LEAD_IN_MS,
+  DIFFICULTY_BPM,
+  DEFAULT_DURATION_MS,
+  QUICK_DURATION_MS,
   getBeatIntervalMs,
-  getDifficultyConfig,
-  getModeConfig,
   generateNoteSchedule,
-  calculateNoteScore,
   judgeNote,
   findBestNoteForLane,
   markMisses,
@@ -52,10 +46,9 @@ const MODE_LABELS: Record<Mode, string> = {
 }
 
 export function ToneDropGame() {
-  const { user } = useAuth()
+  const { player } = useAuth()
   const { submitScore } = useScoreSubmit()
-  const { play, setMuted, isMuted } = useSound()
-  const gameConfig = getGameConfig('tone-drop')
+  const { play, muted, setMuted } = useSound()
 
   // Game state
   const [phase, setPhase] = useState<Phase>('idle')
@@ -91,11 +84,11 @@ export function ToneDropGame() {
 
   // Personal best loading
   useEffect(() => {
-    if (!user) return
+    if (!player) return
     // Fetch personal best from localStorage as fallback (real backend would use API)
     const saved = localStorage.getItem(`tone-drop-pb-${difficulty}-${mode}`)
     if (saved) setPersonalBest(parseInt(saved, 10))
-  }, [user, difficulty, mode])
+  }, [player, difficulty, mode])
 
   // Animation loop
   const animate = useCallback(() => {
@@ -199,13 +192,13 @@ export function ToneDropGame() {
     }
 
     // Submit score if authenticated
-    if (user) {
+    if (player) {
       try {
         await submitScore({
           gameKey: 'tone-drop',
           score: finalScore,
           difficulty,
-          playDurationMs: durationMs,
+          durationMs,
         })
       } catch (e) {
         console.error('Score submission failed:', e)
@@ -213,34 +206,13 @@ export function ToneDropGame() {
     }
 
     play('toneDropGameOver')
-  }, [phase, user, difficulty, mode, durationMs, personalBest, play, submitScore])
+  }, [phase, player, difficulty, mode, durationMs, personalBest, play, submitScore])
 
   const restartGame = useCallback(() => {
     setPhase('idle')
   }, [])
 
-  // Handle key press
-  const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    if (phase !== 'playing') return
-    const key = e.key.toLowerCase()
-    const laneIndex = LANE_KEYS.indexOf(key)
-    if (laneIndex === -1) return
-    handleLanePress(laneIndex)
-  }, [phase])
-
-  // Handle touch
-  const handleTouchStart = useCallback((e: TouchEvent) => {
-    if (phase !== 'playing') return
-    e.preventDefault()
-    const touch = e.touches[0]
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    const x = touch.clientX - rect.left
-    const laneWidth = rect.width / LANE_COUNT
-    const laneIndex = Math.min(Math.floor(x / laneWidth), LANE_COUNT - 1)
-    handleLanePress(laneIndex)
-  }, [phase])
-
-  // Handle lane press (key or touch)
+  // Handle lane press (key or touch) - defined first for closure
   const handleLanePress = useCallback((lane: number) => {
     if (phase !== 'playing') return
     const now = gameTimeMs
@@ -265,8 +237,8 @@ export function ToneDropGame() {
           n.id === bestNote.id ? { ...n, hit: true, errorMs: result.errorMs, score: result.score } : n
         )
 
-        // Play note sound
-        play(`note${lane + 1}` as any)
+        // Play note sound (lane is 0-5, SoundId has note1..note6)
+        play(`note${lane + 1}` as SoundId)
 
         // Update combo
         const newCombo = combo + 1
@@ -285,6 +257,27 @@ export function ToneDropGame() {
       setCombo(0)
     }
   }, [phase, gameTimeMs, combo, maxCombo, play])
+
+  // Handle key press (window-level listener; lane keys X C V B N M)
+  const handleKeyDown = useCallback((e: globalThis.KeyboardEvent) => {
+    if (phase !== 'playing') return
+    const key = e.key.toLowerCase()
+    const laneIndex = (LANE_KEYS as readonly string[]).indexOf(key)
+    if (laneIndex === -1) return
+    handleLanePress(laneIndex)
+  }, [phase, handleLanePress])
+
+  // Handle touch (for main game area only - lanes have their own handler)
+  const handleTouchStart = useCallback((e: TouchEvent) => {
+    if (phase !== 'playing') return
+    e.preventDefault()
+    const touch = e.touches[0]
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const x = touch.clientX - rect.left
+    const laneWidth = rect.width / LANE_COUNT
+    const laneIndex = Math.min(Math.floor(x / laneWidth), LANE_COUNT - 1)
+    handleLanePress(laneIndex)
+  }, [phase])
 
   // Cleanup
   useEffect(() => {
@@ -480,10 +473,7 @@ export function ToneDropGame() {
 
   // Playing / Paused screen
   return (
-    <div
-      className="min-h-screen bg-gradient-to-br from-purple-950 via-violet-900 to-purple-950 flex flex-col"
-      onKeyDown={handleKeyDown}
-    >
+    <div className="min-h-screen bg-gradient-to-br from-purple-950 via-violet-900 to-purple-950 flex flex-col">
       {/* Header */}
       <header className="p-4 flex items-center justify-between border-b border-white/10 bg-white/5">
         <h1 className="text-xl font-bold text-purple-300">Tone Drop</h1>
@@ -492,11 +482,11 @@ export function ToneDropGame() {
             {difficulty} • {mode}
           </span>
           <button
-            onClick={() => setMuted(!isMuted())}
+            onClick={() => setMuted(!muted)}
             className="p-2 bg-white/5 rounded-lg hover:bg-white/10 transition-colors"
-            aria-label={isMuted() ? 'Unmute' : 'Mute'}
+            aria-label={muted ? 'Unmute' : 'Mute'}
           >
-            {isMuted() ? '🔇' : '🔊'}
+            {muted ? '🔇' : '🔊'}
           </button>
           {phase === 'playing' && (
             <button
@@ -556,7 +546,7 @@ export function ToneDropGame() {
       </div>
 
       {/* Game area - 6 lanes */}
-      <main className="flex-1 flex overflow-hidden p-4" onTouchStart={handleTouchStart}>
+      <main className="flex-1 flex overflow-hidden p-4">
         {Array.from({ length: LANE_COUNT }, (_, i) => renderLane(i))}
       </main>
 
