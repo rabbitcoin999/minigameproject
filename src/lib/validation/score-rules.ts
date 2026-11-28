@@ -2,7 +2,10 @@ import type { GameKey, Difficulty } from '@/types/game'
 
 // Tone Drop constants for validation
 const TONE_DROP_MAX_SCORE = 100
-const TONE_DROP_MIN_DURATION_PER_POINT = 300 // 60s / 100pts * 3 tolerance
+// Standard mode: 60s/100pts = 600ms/pt. Quick mode: 30s/100pts = 300ms/pt.
+// Use standard mode's 600 as the baseline; validation applies 3x tolerance (1800ms/pt).
+// This catches cheat submissions like 100pts in 10s (100ms/pt).
+const TONE_DROP_MIN_DURATION_PER_POINT = 600
 
 // ------------------------------------------------------------
 // Server-side score validation rules per game (anti-cheat layer)

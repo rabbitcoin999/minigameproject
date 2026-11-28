@@ -6,7 +6,6 @@ import React, {
   useRef,
   useCallback,
   type TouchEvent,
-  type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
 import { useAuth } from '@/features/auth/use-auth'
 import { useScoreSubmit } from '@/features/auth/use-score-submit'
@@ -66,13 +65,12 @@ export function ToneDropGame() {
   const [noteScores, setNoteScores] = useState<number[]>([])
   const [personalBest, setPersonalBest] = useState<number | null>(null)
 
-  // Refs for animation loop
+  // Refs for animation loop and time
   const animationRef = useRef<number | null>(null)
   const startTimeRef = useRef<number>(0)
   const pausedTimeRef = useRef<number>(0)
   const notesRef = useRef<FallingNote[]>([])
-  const hitWindowRef = useRef<number[]>([])
-  const laneFlashRef = useRef<{ [lane: number]: 'hit' | 'miss' | null }>({})
+  const laneFlashRef = useRef<Record<number, 'hit' | 'miss' | null>>({})
 
   // Derived values
   const durationMs = mode === 'quick' ? QUICK_DURATION_MS : DEFAULT_DURATION_MS
@@ -80,15 +78,33 @@ export function ToneDropGame() {
   const beatIntervalMs = getBeatIntervalMs(bpm)
   const timeLeftMs = Math.max(0, durationMs - gameTimeMs)
   const progress = gameTimeMs / durationMs
-  const laneElementsRef = useRef<HTMLDivElement[]>([])
 
-  // Personal best loading
+  // Personal best loading (standard API pattern, with localStorage fallback for guest)
   useEffect(() => {
-    if (!player) return
-    // Fetch personal best from localStorage as fallback (real backend would use API)
-    const saved = localStorage.getItem(`tone-drop-pb-${difficulty}-${mode}`)
-    if (saved) setPersonalBest(parseInt(saved, 10))
+    const loadPb = async () => {
+      if (player) {
+        try {
+          const res = await fetch(`/api/scores/personal-best?game=tone-drop&difficulty=${difficulty}`)
+          if (res.ok) {
+            const data = await res.json()
+            if (data.best !== null && data.best !== undefined) {
+              setPersonalBest(data.best)
+              return
+            }
+          }
+        } catch {
+          // fall through to localStorage
+        }
+      }
+      // Fallback for guest or API failure
+      const saved = localStorage.getItem(`tone-drop-pb-${difficulty}-${mode}`)
+      if (saved) setPersonalBest(parseInt(saved, 10))
+    }
+    loadPb()
   }, [player, difficulty, mode])
+
+  // Forward declaration for animate's dependency
+  const endGameRef = useRef<() => Promise<void>>(async () => {})
 
   // Animation loop
   const animate = useCallback(() => {
@@ -120,12 +136,56 @@ export function ToneDropGame() {
 
     // Check game over
     if (clampedElapsed >= durationMs) {
-      endGame()
+      endGameRef.current()
       return
     }
 
     animationRef.current = requestAnimationFrame(animate)
   }, [durationMs])
+
+  // End game logic - uses refs to avoid stale closures
+  const endGame = useCallback(async () => {
+    if (phase === 'over') return
+    setPhase('over')
+    if (animationRef.current) cancelAnimationFrame(animationRef.current)
+
+    // Calculate final results from refs (always current)
+    const finalScores = notesRef.current
+      .filter(n => n.hit)
+      .map(n => n.score ?? 0)
+    const finalScore = calculateFinalScore(finalScores, notesRef.current.length)
+
+    setScore(finalScore)
+    setNoteScores(finalScores)
+
+    // Update personal best (read current from ref + state)
+    const currentPb = personalBest
+    if (finalScore > (currentPb ?? 0)) {
+      setPersonalBest(finalScore)
+      localStorage.setItem(`tone-drop-pb-${difficulty}-${mode}`, String(finalScore))
+    }
+
+    // Submit score if authenticated
+    if (player) {
+      try {
+        await submitScore({
+          gameKey: 'tone-drop',
+          score: finalScore,
+          difficulty,
+          durationMs,
+        })
+      } catch (e) {
+        console.error('Score submission failed:', e)
+      }
+    }
+
+    play('toneDropGameOver')
+  }, [phase, player, difficulty, mode, durationMs, personalBest, play, submitScore])
+
+  // Keep endGameRef.current fresh for animate
+  useEffect(() => {
+    endGameRef.current = endGame
+  }, [endGame])
 
   const startGame = useCallback(() => {
     // Generate note schedule
@@ -171,51 +231,19 @@ export function ToneDropGame() {
     animationRef.current = requestAnimationFrame(animate)
   }, [phase, play, animate])
 
-  const endGame = useCallback(async () => {
-    if (phase === 'over') return
-    setPhase('over')
-    if (animationRef.current) cancelAnimationFrame(animationRef.current)
-
-    // Calculate final results
-    const finalScores = notesRef.current
-      .filter(n => n.hit)
-      .map(n => n.score ?? 0)
-    const finalScore = calculateFinalScore(finalScores, notesRef.current.length)
-
-    setScore(finalScore)
-    setNoteScores(finalScores)
-
-    // Update personal best
-    if (finalScore > (personalBest ?? 0)) {
-      setPersonalBest(finalScore)
-      localStorage.setItem(`tone-drop-pb-${difficulty}-${mode}`, String(finalScore))
-    }
-
-    // Submit score if authenticated
-    if (player) {
-      try {
-        await submitScore({
-          gameKey: 'tone-drop',
-          score: finalScore,
-          difficulty,
-          durationMs,
-        })
-      } catch (e) {
-        console.error('Score submission failed:', e)
-      }
-    }
-
-    play('toneDropGameOver')
-  }, [phase, player, difficulty, mode, durationMs, personalBest, play, submitScore])
-
   const restartGame = useCallback(() => {
     setPhase('idle')
+    notesRef.current = []
   }, [])
 
-  // Handle lane press (key or touch) - defined first for closure
+  // Handle lane press (key or touch) - uses ref for current time, no gameTimeMs dep
   const handleLanePress = useCallback((lane: number) => {
     if (phase !== 'playing') return
-    const now = gameTimeMs
+
+    // Compute current game time from refs (same logic as animate)
+    const now = performance.now()
+    const elapsed = pausedTimeRef.current + (now - startTimeRef.current)
+    const clampedElapsed = Math.min(elapsed, durationMs)
 
     // Visual feedback
     laneFlashRef.current[lane] = 'hit'
@@ -224,10 +252,10 @@ export function ToneDropGame() {
     }, 100)
 
     // Find best note in this lane
-    const bestNote = findBestNoteForLane(notesRef.current, lane, now, HIT_WINDOW_MS)
+    const bestNote = findBestNoteForLane(notesRef.current, lane, clampedElapsed, HIT_WINDOW_MS)
 
     if (bestNote) {
-      const result = judgeNote(now, bestNote.targetTimeMs)
+      const result = judgeNote(clampedElapsed, bestNote.targetTimeMs)
       if (result.hit) {
         // Mark note as hit
         setNotes(prev => prev.map(n =>
@@ -256,7 +284,7 @@ export function ToneDropGame() {
       play('error')
       setCombo(0)
     }
-  }, [phase, gameTimeMs, combo, maxCombo, play])
+  }, [phase, durationMs, combo, maxCombo, play])
 
   // Handle key press (window-level listener; lane keys X C V B N M)
   const handleKeyDown = useCallback((e: globalThis.KeyboardEvent) => {
@@ -266,18 +294,6 @@ export function ToneDropGame() {
     if (laneIndex === -1) return
     handleLanePress(laneIndex)
   }, [phase, handleLanePress])
-
-  // Handle touch (for main game area only - lanes have their own handler)
-  const handleTouchStart = useCallback((e: TouchEvent) => {
-    if (phase !== 'playing') return
-    e.preventDefault()
-    const touch = e.touches[0]
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
-    const x = touch.clientX - rect.left
-    const laneWidth = rect.width / LANE_COUNT
-    const laneIndex = Math.min(Math.floor(x / laneWidth), LANE_COUNT - 1)
-    handleLanePress(laneIndex)
-  }, [phase])
 
   // Cleanup
   useEffect(() => {
@@ -298,8 +314,7 @@ export function ToneDropGame() {
         key={lane}
         className="relative flex-1 border-r border-white/10 last:border-r-0"
         style={{ height: '100%' }}
-        ref={el => { laneElementsRef.current[lane] = el! }}
-        onTouchStart={handleTouchStart}
+        onTouchStart={() => handleLanePress(lane)}
       >
         {/* Hit line */}
         <div className="absolute bottom-8 left-0 right-0 h-1 bg-green-400/50" />
@@ -348,124 +363,66 @@ export function ToneDropGame() {
     )
   }
 
-  // Idle/Config screen
+  // Idle screen
   if (phase === 'idle') {
     return (
       <div className="min-h-screen bg-gradient-to-br from-purple-950 via-violet-900 to-purple-950 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white/5 backdrop-blur-sm rounded-2xl p-6 border border-white/10">
-          <h1 className="text-4xl font-bold text-center mb-2 text-purple-300">Tone Drop</h1>
-          <p className="text-center text-white/70 mb-6">6-lane rhythm game — tap notes in time with the beat!</p>
+        <div className="text-center max-w-md">
+          <h1 className="text-4xl font-bold text-purple-300 mb-2">Tone Drop</h1>
+          <p className="text-white/70 mb-6">
+            6-lane rhythm game — tap notes in time with the beat!
+          </p>
 
           <div className="space-y-4 mb-6">
             <div>
-              <label className="block text-sm text-white/80 mb-2">Difficulty</label>
+              <label className="block text-sm text-white/60 mb-2">Difficulty</label>
               <select
                 value={difficulty}
                 onChange={e => setDifficulty(e.target.value as Difficulty)}
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full p-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-400"
               >
-                {(Object.keys(DIFFICULTY_LABELS) as Difficulty[]).map(d => (
-                  <option key={d} value={d}>{DIFFICULTY_LABELS[d]}</option>
+                {Object.entries(DIFFICULTY_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-sm text-white/80 mb-2">Mode</label>
+              <label className="block text-sm text-white/60 mb-2">Mode</label>
               <select
                 value={mode}
                 onChange={e => setMode(e.target.value as Mode)}
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2 text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="w-full p-2 bg-white/5 border border-white/10 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-purple-400"
               >
-                {(Object.keys(MODE_LABELS) as Mode[]).map(m => (
-                  <option key={m} value={m}>{MODE_LABELS[m]}</option>
+                {Object.entries(MODE_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
                 ))}
               </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 mb-6 text-center">
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-2xl font-bold text-purple-300">{bpm} BPM</div>
-              <div className="text-xs text-white/60">Tempo</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-2xl font-bold text-purple-300">{durationMs / 1000}s</div>
-              <div className="text-xs text-white/60">Duration</div>
-            </div>
-          </div>
-
-          <div className="text-xs text-white/50 text-center mb-4">
-            Keys: <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">X</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">C</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">V</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">B</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">N</kbd>
-            <kbd className="px-1.5 py-0.5 bg-white/10 rounded mx-0.5">M</kbd>
-            {' | Mobile: tap the 6 zones'}
+          <div className="text-sm text-white/50 mb-6">
+            Keys: <kbd className="px-1.5 py-0.5 bg-white/10 rounded">X</kbd>
+            <kbd className="px-1.5 py-0.5 bg-white/10 rounded">C</kbd>
+            <kbd className="px-1.5 py-0.5 bg-white/10 rounded">V</kbd>
+            <kbd className="px-1.5 py-0.5 bg-white/10 rounded">B</kbd>
+            <kbd className="px-1.5 py-0.5 bg-white/10 rounded">N</kbd>
+            <kbd className="px-1.5 py-0.5 bg-white/10 rounded">M</kbd>
+            {' '}• Tap lanes on mobile
           </div>
 
           {personalBest !== null && (
-            <div className="text-center text-sm text-purple-300 mb-4">
-              Personal Best: <span className="font-bold">{personalBest}</span>
+            <div className="text-sm text-yellow-300 mb-4">
+              Personal Best: <span className="font-mono font-bold">{personalBest}</span>
             </div>
           )}
 
           <button
             onClick={startGame}
-            className="w-full bg-gradient-to-r from-purple-500 to-violet-600 text-white py-3 rounded-lg font-semibold text-lg hover:from-purple-400 hover:to-violet-500 transition-all"
+            className="w-full py-3 bg-purple-500 text-white font-bold rounded-lg hover:bg-purple-400 transition-colors text-lg"
           >
             Start Game
           </button>
-        </div>
-      </div>
-    )
-  }
-
-  // Game Over screen
-  if (phase === 'over') {
-    const finalAcc = totalNotes > 0 ? Math.round((hits / totalNotes) * 100) : 0
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-purple-950 via-violet-900 to-purple-950 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md bg-white/5 backdrop-blur-sm rounded-2xl p-6 border border-white/10 text-center">
-          <h1 className="text-3xl font-bold text-purple-300 mb-2">Game Over</h1>
-          <div className="text-5xl font-bold text-white mb-6 font-mono">{score}</div>
-
-          <div className="grid grid-cols-3 gap-4 mb-6 text-white/80">
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-xl font-bold">{finalAcc}%</div>
-              <div className="text-xs">Accuracy</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-xl font-bold">{maxCombo}</div>
-              <div className="text-xs">Max Combo</div>
-            </div>
-            <div className="bg-white/5 rounded-lg p-3">
-              <div className="text-xl font-bold">{missed}</div>
-              <div className="text-xs">Missed</div>
-            </div>
-          </div>
-
-          <div className="flex gap-3 justify-center mb-4">
-            <button
-              onClick={restartGame}
-              className="bg-white/10 hover:bg-white/20 text-white px-6 py-2 rounded-lg transition-colors"
-            >
-              Play Again
-            </button>
-            <button
-              onClick={() => setPhase('idle')}
-              className="bg-purple-500 hover:bg-purple-400 text-white px-6 py-2 rounded-lg transition-colors"
-            >
-              Change Settings
-            </button>
-          </div>
-
-          {personalBest !== null && (
-            <div className="text-sm text-purple-300">
-              Personal Best: <span className="font-bold">{personalBest}</span>
-            </div>
-          )}
         </div>
       </div>
     )
@@ -556,6 +513,41 @@ export function ToneDropGame() {
           ? 'Press X C V B N M • Tap lanes on mobile'
           : 'Game paused — press Resume to continue'}
       </footer>
+
+      {/* Game Over Overlay */}
+      {phase === 'over' && (
+        <div className="absolute inset-0 bg-black/70 flex items-center justify-center p-4 z-10">
+          <div className="bg-white/5 border border-white/10 rounded-2xl p-8 max-w-md w-full text-center">
+            <h2 className="text-2xl font-bold text-white mb-2">Game Over</h2>
+            <div className="text-4xl font-mono font-bold text-purple-300 mb-4">{score}</div>
+            <div className="space-y-2 text-white/70 mb-6">
+              <div>Accuracy: {accuracy}%</div>
+              <div>Max Combo: {maxCombo}</div>
+              <div>Missed: {missed}</div>
+            </div>
+            {personalBest !== null && score > personalBest && (
+              <div className="text-yellow-300 mb-4 animate-pulse">🎉 New Personal Best!</div>
+            )}
+            <div className="flex gap-3 justify-center">
+              <button
+                onClick={restartGame}
+                className="flex-1 py-2 bg-purple-500 text-white font-bold rounded-lg hover:bg-purple-400 transition-colors"
+              >
+                Play Again
+              </button>
+              <button
+                onClick={() => {
+                  restartGame()
+                  setPhase('idle')
+                }}
+                className="flex-1 py-2 bg-white/10 text-white font-bold rounded-lg hover:bg-white/20 transition-colors"
+              >
+                Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
