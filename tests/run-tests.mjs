@@ -8,6 +8,210 @@ function test(name, fn) {
   tests.push({ name, fn })
 }
 
+// ---------- Tone Drop ----------
+import {
+  LANE_COUNT,
+  HIT_WINDOW_MS,
+  MAX_NOTE_SCORE,
+  DEFAULT_DURATION_MS,
+  QUICK_DURATION_MS,
+  DIFFICULTY_BPM,
+  NOTE_FREQUENCIES,
+  LANE_KEYS,
+  LANE_SOLFEGE,
+  LEAD_IN_MS,
+  getBeatIntervalMs,
+  getDifficultyConfig,
+  getModeConfig,
+  generateNoteSchedule,
+  calculateNoteScore,
+  judgeNote,
+  findBestNoteForLane,
+  markMisses,
+  calculateFinalScore,
+  type FallingNote,
+} from '../src/features/tone-drop/logic.ts'
+
+test('tone-drop: beat interval from BPM (60/90/120)', () => {
+  assert.equal(getBeatIntervalMs(60), 1000)
+  assert.equal(getBeatIntervalMs(90), Math.round(60000 / 90))
+  assert.equal(getBeatIntervalMs(120), 500)
+})
+
+test('tone-drop: difficulty maps to BPM', () => {
+  assert.equal(getDifficultyConfig('easy').bpm, 60)
+  assert.equal(getDifficultyConfig('medium').bpm, 90)
+  assert.equal(getDifficultyConfig('hard').bpm, 120)
+  assert.equal(getDifficultyConfig('easy').beatIntervalMs, 1000)
+  assert.equal(getDifficultyConfig('medium').beatIntervalMs, Math.round(60000 / 90))
+  assert.equal(getDifficultyConfig('hard').beatIntervalMs, 500)
+})
+
+test('tone-drop: mode maps to duration (default 60s, quick 30s)', () => {
+  assert.equal(getModeConfig('standard').durationMs, 60000)
+  assert.equal(getModeConfig('quick').durationMs, 30000)
+  assert.equal(DEFAULT_DURATION_MS, 60000)
+  assert.equal(QUICK_DURATION_MS, 30000)
+})
+
+test('tone-drop: constants match spec', () => {
+  assert.equal(LANE_COUNT, 6)
+  assert.equal(HIT_WINDOW_MS, 500)
+  assert.equal(MAX_NOTE_SCORE, 100)
+  assert.deepEqual(NOTE_FREQUENCIES, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0])
+  assert.deepEqual(LANE_KEYS, ['x', 'c', 'v', 'b', 'n', 'm'])
+  assert.deepEqual(LANE_SOLFEGE, ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La'])
+})
+
+test('tone-drop: note schedule has consistent spacing and valid lanes', () => {
+  const durationMs = 30_000
+  const notes = generateNoteSchedule({ bpm: 120, durationMs })
+  // At 120 BPM, one note per beat for 30s → 60 notes (beat 0 through 59)
+  assert.equal(notes.length, 60)
+  // First note targets exactly one interval after start (player needs lead-in time)
+  assert.equal(notes[0].targetTimeMs, 500)
+  // Spacing is consistent
+  for (let i = 1; i < notes.length; i++) {
+    assert.equal(notes[i].targetTimeMs - notes[i - 1].targetTimeMs, 500)
+  }
+  // Lanes are in range
+  for (const n of notes) {
+    assert.ok(n.lane >= 0 && n.lane < LANE_COUNT, `lane ${n.lane} out of range`)
+  }
+})
+
+test('tone-drop: note schedule duration invariants (all 3 difficulties x 2 modes)', () => {
+  const bpmByDifficulty = { easy: 60, medium: 90, hard: 120 }
+  for (const diff of ['easy', 'medium', 'hard'] as const) {
+    for (const durationMs of [30000, 60000]) {
+      const notes = generateNoteSchedule({ bpm: bpmByDifficulty[diff], durationMs })
+      const interval = getBeatIntervalMs(bpmByDifficulty[diff])
+      // Every note lands at or before the game end
+      for (const n of notes) {
+        assert.ok(
+          n.targetTimeMs < durationMs,
+          `note at ${n.targetTimeMs}ms exceeds duration ${durationMs}ms`
+        )
+      }
+      // Count = floor((duration - leadIn) / interval)
+      const expectedCount = Math.floor((durationMs - LEAD_IN_MS) / interval)
+      assert.equal(notes.length, expectedCount)
+      void diff
+    }
+  }
+})
+
+test('tone-drop: miss detection marks notes past window as missed', () => {
+  const notes: FallingNote[] = [
+    { id: 1, lane: 2, targetTimeMs: 1000 },
+    { id: 2, lane: 2, targetTimeMs: 1500 },
+  ]
+  const now = 1000 + HIT_WINDOW_MS + 1
+  const result = markMisses(notes, now)
+  assert.equal(result[0].missed, true)
+  assert.equal(result[1].missed, false)
+})
+
+test('tone-drop: note score formula (100/80/50/20/0 at spec examples)', () => {
+  assert.equal(calculateNoteScore(0), 100)
+  assert.equal(calculateNoteScore(100), 80)
+  assert.equal(calculateNoteScore(250), 50)
+  assert.equal(calculateNoteScore(400), 20)
+  assert.equal(calculateNoteScore(500), 0)
+  assert.equal(calculateNoteScore(600), 0) // beyond window clamps to 0
+  assert.equal(calculateNoteScore(-100), 80) // absolute error
+  assert.equal(calculateNoteScore(-500), 0)
+})
+
+test('tone-drop: judgeNote returns hit/miss with error', () => {
+  // Perfect hit
+  const perfect = judgeNote(5000, 5000)
+  assert.equal(perfect.hit, true)
+  assert.equal(perfect.score, 100)
+  assert.equal(perfect.errorMs, 0)
+
+  // 100ms early
+  const early = judgeNote(4900, 5000)
+  assert.equal(early.hit, true)
+  assert.equal(early.score, 80)
+  assert.equal(early.errorMs, -100)
+
+  // 500ms+ late = miss
+  const late = judgeNote(5501, 5000)
+  assert.equal(late.hit, false)
+  assert.equal(late.score, 0)
+
+  // Exactly at boundary counts as hit (500ms error → 0 points but still a hit)
+  const boundary = judgeNote(5500, 5000)
+  assert.equal(boundary.hit, true)
+  assert.equal(boundary.score, 0)
+})
+
+test('tone-drop: findBestNoteForLane picks nearest unhit note in window', () => {
+  const notes: FallingNote[] = [
+    { id: 1, lane: 2, targetTimeMs: 1000 },
+    { id: 2, lane: 2, targetTimeMs: 1500 },
+    { id: 3, lane: 3, targetTimeMs: 1050 },
+    { id: 4, lane: 2, targetTimeMs: 2100 },
+  ]
+  // At t=1050, lane 2: note 1 (error 50) beats note 2 (error 450)
+  const best = findBestNoteForLane(notes, 2, 1050, HIT_WINDOW_MS)
+  assert.ok(best)
+  assert.equal(best.id, 1)
+
+  // No note in lane 0
+  assert.equal(findBestNoteForLane(notes, 0, 1050, HIT_WINDOW_MS), null)
+
+  // Outside window (error > 500)
+  assert.equal(findBestNoteForLane(notes, 2, 1700, HIT_WINDOW_MS), null)
+
+  // Ignores already-hit notes
+  const hitNotes: FallingNote[] = [
+    { id: 1, lane: 2, targetTimeMs: 1000, hit: true },
+    { id: 2, lane: 2, targetTimeMs: 1500 },
+  ]
+  const best2 = findBestNoteForLane(hitNotes, 2, 1050, HIT_WINDOW_MS)
+  assert.ok(best2)
+  assert.equal(best2.id, 2)
+})
+
+test('tone-drop: markMisses flags notes past the hit window', () => {
+  const notes: FallingNote[] = [
+    { id: 1, lane: 2, targetTimeMs: 1000 },
+    { id: 2, lane: 2, targetTimeMs: 1500 },
+  ]
+  const now = 1000 + HIT_WINDOW_MS + 1
+  const result = markMisses(notes, now)
+  assert.equal(result[0].missed, true)
+  assert.equal(result[1].missed, false)
+})
+
+test('tone-drop: final score averages all notes including missed (missed = 0)', () => {
+  // 4 notes: 100, 80, 50, missed → (100+80+50+0)/4 = 57.5 → 58
+  const noteScores = [100, 80, 50, 0]
+  const totalNotes = 4
+  assert.equal(calculateFinalScore(noteScores, totalNotes), 58)
+
+  // All perfect
+  assert.equal(calculateFinalScore([100, 100, 100, 100], 4), 100)
+
+  // All missed
+  assert.equal(calculateFinalScore([0, 0, 0, 0], 4), 0)
+
+  // Empty game
+  assert.equal(calculateFinalScore([], 0), 0)
+})
+
+// Simple test runner for pure game logic (no dependencies).
+// Run: node tests/run-tests.mjs
+
+import assert from 'node:assert/strict'
+
+const tests = []
+function test(name, fn) {
+  tests.push({ name, fn })
+}
+
 // ---------- Snake ----------
 import {
   createInitialState,
