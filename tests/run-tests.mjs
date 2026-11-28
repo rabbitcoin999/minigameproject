@@ -10,7 +10,7 @@ function test(name, fn) {
 
 // ---------- Tone Drop ----------
 import {
-  LANE_COUNT,
+  LANE_COUNT as TD_LANE_COUNT,
   HIT_WINDOW_MS,
   MAX_NOTE_SCORE,
   DEFAULT_DURATION_MS,
@@ -29,7 +29,6 @@ import {
   findBestNoteForLane,
   markMisses,
   calculateFinalScore,
-  type FallingNote,
 } from '../src/features/tone-drop/logic.ts'
 
 test('tone-drop: beat interval from BPM (60/90/120)', () => {
@@ -55,7 +54,7 @@ test('tone-drop: mode maps to duration (default 60s, quick 30s)', () => {
 })
 
 test('tone-drop: constants match spec', () => {
-  assert.equal(LANE_COUNT, 6)
+  assert.equal(TD_LANE_COUNT, 6)
   assert.equal(HIT_WINDOW_MS, 500)
   assert.equal(MAX_NOTE_SCORE, 100)
   assert.deepEqual(NOTE_FREQUENCIES, [261.63, 293.66, 329.63, 349.23, 392.0, 440.0])
@@ -66,8 +65,8 @@ test('tone-drop: constants match spec', () => {
 test('tone-drop: note schedule has consistent spacing and valid lanes', () => {
   const durationMs = 30_000
   const notes = generateNoteSchedule({ bpm: 120, durationMs })
-  // At 120 BPM, one note per beat for 30s → 60 notes (beat 0 through 59)
-  assert.equal(notes.length, 60)
+  // At 120 BPM, one note per beat; first at 500ms (lead-in), last strictly before 30000ms → 59 notes
+  assert.equal(notes.length, 59)
   // First note targets exactly one interval after start (player needs lead-in time)
   assert.equal(notes[0].targetTimeMs, 500)
   // Spacing is consistent
@@ -76,13 +75,14 @@ test('tone-drop: note schedule has consistent spacing and valid lanes', () => {
   }
   // Lanes are in range
   for (const n of notes) {
-    assert.ok(n.lane >= 0 && n.lane < LANE_COUNT, `lane ${n.lane} out of range`)
+    assert.ok(n.lane >= 0 && n.lane < TD_LANE_COUNT, `lane ${n.lane} out of range`)
   }
 })
 
 test('tone-drop: note schedule duration invariants (all 3 difficulties x 2 modes)', () => {
   const bpmByDifficulty = { easy: 60, medium: 90, hard: 120 }
-  for (const diff of ['easy', 'medium', 'hard'] as const) {
+  const difficulties = ['easy', 'medium', 'hard']
+  for (const diff of difficulties) {
     for (const durationMs of [30000, 60000]) {
       const notes = generateNoteSchedule({ bpm: bpmByDifficulty[diff], durationMs })
       const interval = getBeatIntervalMs(bpmByDifficulty[diff])
@@ -102,7 +102,7 @@ test('tone-drop: note schedule duration invariants (all 3 difficulties x 2 modes
 })
 
 test('tone-drop: miss detection marks notes past window as missed', () => {
-  const notes: FallingNote[] = [
+  const notes = [
     { id: 1, lane: 2, targetTimeMs: 1000 },
     { id: 2, lane: 2, targetTimeMs: 1500 },
   ]
@@ -148,7 +148,7 @@ test('tone-drop: judgeNote returns hit/miss with error', () => {
 })
 
 test('tone-drop: findBestNoteForLane picks nearest unhit note in window', () => {
-  const notes: FallingNote[] = [
+  const notes = [
     { id: 1, lane: 2, targetTimeMs: 1000 },
     { id: 2, lane: 2, targetTimeMs: 1500 },
     { id: 3, lane: 3, targetTimeMs: 1050 },
@@ -162,11 +162,11 @@ test('tone-drop: findBestNoteForLane picks nearest unhit note in window', () => 
   // No note in lane 0
   assert.equal(findBestNoteForLane(notes, 0, 1050, HIT_WINDOW_MS), null)
 
-  // Outside window (error > 500)
-  assert.equal(findBestNoteForLane(notes, 2, 1700, HIT_WINDOW_MS), null)
+  // Outside window: at t=2700, lane-2 errors are 1700/1200/600 — all > 500
+  assert.equal(findBestNoteForLane(notes, 2, 2700, HIT_WINDOW_MS), null)
 
   // Ignores already-hit notes
-  const hitNotes: FallingNote[] = [
+  const hitNotes = [
     { id: 1, lane: 2, targetTimeMs: 1000, hit: true },
     { id: 2, lane: 2, targetTimeMs: 1500 },
   ]
@@ -176,7 +176,7 @@ test('tone-drop: findBestNoteForLane picks nearest unhit note in window', () => 
 })
 
 test('tone-drop: markMisses flags notes past the hit window', () => {
-  const notes: FallingNote[] = [
+  const notes = [
     { id: 1, lane: 2, targetTimeMs: 1000 },
     { id: 2, lane: 2, targetTimeMs: 1500 },
   ]
@@ -201,16 +201,6 @@ test('tone-drop: final score averages all notes including missed (missed = 0)', 
   // Empty game
   assert.equal(calculateFinalScore([], 0), 0)
 })
-
-// Simple test runner for pure game logic (no dependencies).
-// Run: node tests/run-tests.mjs
-
-import assert from 'node:assert/strict'
-
-const tests = []
-function test(name, fn) {
-  tests.push({ name, fn })
-}
 
 // ---------- Snake ----------
 import {

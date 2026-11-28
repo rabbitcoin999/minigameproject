@@ -31,6 +31,23 @@ const DEFAULT_CONFIGS: Record<SoundId, SoundConfig> = {
   combo: { frequency: 988, type: 'square', duration: 0.3, gain: 0.2, attack: 0.005, release: 0.15, sweepTo: 1568 },
   error: { frequency: 220, type: 'square', duration: 0.4, gain: 0.22, attack: 0.005, release: 0.25, sweepTo: 165 },
   shoot: { frequency: 600, type: 'square', duration: 0.1, gain: 0.15, attack: 0.001, release: 0.05, sweepTo: 400 },
+  // Tone Drop musical notes (C4 to A4, sine wave, short and soft)
+  note1: { frequency: 261.63, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  note2: { frequency: 293.66, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  note3: { frequency: 329.63, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  note4: { frequency: 349.23, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  note5: { frequency: 392.00, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  note6: { frequency: 440.00, type: 'sine', duration: 0.3, gain: 0.25, attack: 0.01, release: 0.15 },
+  // Tone Drop game event sounds
+  toneDropStart: {
+    frequency: 261.63, type: 'triangle', duration: 0.5, gain: 0.3, attack: 0.01, release: 0.3,
+    harmony: { frequency: 392.00, type: 'sine', gain: 0.15 },
+  },
+  toneDropPause: { frequency: 440, type: 'sine', duration: 0.35, gain: 0.25, attack: 0.01, release: 0.2, sweepTo: 294 },
+  toneDropGameOver: {
+    frequency: 440, type: 'sawtooth', duration: 1.0, gain: 0.25, attack: 0.01, release: 0.6, sweepTo: 110,
+    harmony: { frequency: 220, type: 'triangle', gain: 0.12 },
+  },
 }
 
 export class SoundManager {

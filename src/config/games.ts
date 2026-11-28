@@ -132,6 +132,19 @@ export const GAMES: GameConfig[] = [
     lowerIsBetter: false,
     hasDifficulty: false,
   },
+  {
+    key: 'tone-drop',
+    name: 'Tone Drop',
+    description: '6-lane rhythm game — tap notes in time with the beat!',
+    icon: '🎵',
+    color: '#a855f7',
+    gradient: 'from-purple-500 to-violet-600',
+    path: '/games/tone-drop',
+    scoreLabel: 'Score',
+    scoreUnit: '',
+    lowerIsBetter: false,
+    hasDifficulty: true,
+  },
 ]
 
 export const GAME_KEYS: GameKey[] = GAMES.map((g) => g.key)
