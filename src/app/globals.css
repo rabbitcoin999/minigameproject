@@ -94,4 +94,17 @@ body {
     animation: none;
     display: none;
   }
+  .animate-flash {
+    animation: none;
+  }
+}
+
+/* Flash animation for tone-drop hit/miss feedback */
+@keyframes flash {
+  0% { opacity: 1; }
+  50% { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+.animate-flash {
+  animation: flash 0.15s ease-out;
 }

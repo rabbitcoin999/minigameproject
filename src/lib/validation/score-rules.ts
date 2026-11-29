@@ -1,5 +1,12 @@
 import type { GameKey, Difficulty } from '@/types/game'
 
+// Tone Drop constants for validation
+const TONE_DROP_MAX_SCORE = 100
+// Standard mode: 60s/100pts = 600ms/pt. Quick mode: 30s/100pts = 300ms/pt.
+// Use standard mode's 600 as the baseline; validation applies 3x tolerance (1800ms/pt).
+// This catches cheat submissions like 100pts in 10s (100ms/pt).
+const TONE_DROP_MIN_DURATION_PER_POINT = 600
+
 // ------------------------------------------------------------
 // Server-side score validation rules per game (anti-cheat layer)
 // These are sanity bounds: a submitted score must be plausible.
@@ -71,6 +78,12 @@ export const SCORE_RULES: Record<GameKey, ScoreRule> = {
     maxScore: 200_000, // Max waves * (enemies per wave * 100 + wave bonus)
     minDurationPerPoint: 15, // 100 pts per kill, multiple kills/sec possible
     description: 'Tank Fight: score from destroying enemy tanks and wave bonuses.',
+  },
+  'tone-drop': {
+    maxScore: TONE_DROP_MAX_SCORE,
+    requiresDifficulty: true,
+    minDurationPerPoint: TONE_DROP_MIN_DURATION_PER_POINT,
+    description: 'Tone Drop: normalized average score (0-100) across all notes; missed notes count as 0.',
   },
 }
 

@@ -4,7 +4,8 @@ import { getSupabaseAdmin } from '@/lib/database/supabase'
 import { getGameByKey } from '@/lib/database/queries'
 import { apiSuccess, apiError, serverErrorResponse, notFoundResponse } from '@/lib/api/response'
 import { isValidDifficulty } from '@/config/games'
-import type { Difficulty } from '@/types/game'
+import { getGameConfig } from '@/config/games'
+import type { Difficulty, GameKey } from '@/types/game'
 
 export async function GET(
   request: NextRequest,
@@ -23,6 +24,7 @@ export async function GET(
 
     const { searchParams } = new URL(request.url)
     const difficulty = searchParams.get('difficulty')
+    const mode = searchParams.get('mode')
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1)
     const pageSize = Math.min(100, Math.max(10, parseInt(searchParams.get('pageSize') ?? '25', 10) || 25))
 
@@ -30,7 +32,7 @@ export async function GET(
       return apiError('Invalid difficulty.', 400, 'INVALID_DIFFICULTY')
     }
 
-    // Memory game requires difficulty filter (separate leaderboards)
+    // Tone Drop requires difficulty filter (separate leaderboards per difficulty)
     if (game.has_difficulty && !difficulty) {
       return apiError(
         'This game requires a difficulty parameter (easy, medium, hard).',
@@ -39,12 +41,21 @@ export async function GET(
       )
     }
 
+    // Tone Drop: validate mode if provided
+    const gameConfig = getGameConfig(gameKey as GameKey)
+    if (mode && gameConfig.hasMode) {
+      if (!gameConfig.modes?.includes(mode)) {
+        return apiError('Invalid mode.', 400, 'INVALID_MODE')
+      }
+    }
+
     const supabase = getSupabaseAdmin()
     const offset = (page - 1) * pageSize
 
     const { data, error } = await supabase.rpc('get_leaderboard', {
       p_game_key: gameKey,
       p_difficulty: difficulty ?? null,
+      p_mode: mode ?? null,
       p_limit: pageSize,
       p_offset: offset,
     })
@@ -75,6 +86,7 @@ export async function GET(
     return apiSuccess({
       game: gameKey,
       difficulty: difficulty ?? null,
+      mode: mode ?? null,
       page,
       pageSize,
       entries,
