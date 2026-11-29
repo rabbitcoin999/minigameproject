@@ -12,6 +12,7 @@ const GAMES: Array<[string, string, string[]]> = [
   ['src/features/whack-a-mole/whack-a-mole-game.tsx', 'whack-a-mole', ['start', 'score', 'gameOver']],
   ['src/features/runner/runner-game.tsx', 'runner', ['start', 'gameOver', 'pause']],
   ['src/features/brick-blast/brick-blast.tsx', 'brick-blast', ['start', 'score', 'gameOver', 'levelUp', 'combo', 'pause']],
+  ['src/features/tone-drop/tone-drop-game.tsx', 'tone-drop', ['toneDropStart', 'toneDropPause', 'toneDropGameOver', 'error']],
 ]
 
 for (const [path, label, required] of GAMES) {

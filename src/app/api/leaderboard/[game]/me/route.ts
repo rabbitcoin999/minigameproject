@@ -2,9 +2,10 @@ import { NextRequest } from 'next/server'
 import { getSession } from '@/lib/auth/session'
 import { getSupabaseAdmin } from '@/lib/database/supabase'
 import { getGameByKey } from '@/lib/database/queries'
+import { getGameConfig } from '@/config/games'
 import { apiSuccess, apiError, serverErrorResponse, notFoundResponse, unauthorizedResponse } from '@/lib/api/response'
 import { isValidDifficulty } from '@/config/games'
-import type { Difficulty } from '@/types/game'
+import type { Difficulty, GameKey } from '@/types/game'
 
 export async function GET(
   request: NextRequest,
@@ -25,9 +26,18 @@ export async function GET(
 
     const { searchParams } = new URL(request.url)
     const difficulty = searchParams.get('difficulty')
+    const mode = searchParams.get('mode')
 
     if (difficulty && !isValidDifficulty(difficulty)) {
       return apiError('Invalid difficulty.', 400, 'INVALID_DIFFICULTY')
+    }
+
+    // Tone Drop: validate mode if provided
+    const gameConfig = getGameConfig(gameKey as GameKey)
+    if (mode && gameConfig.hasMode) {
+      if (!gameConfig.modes?.includes(mode)) {
+        return apiError('Invalid mode.', 400, 'INVALID_MODE')
+      }
     }
 
     if (game.has_difficulty && !difficulty) {
@@ -43,6 +53,7 @@ export async function GET(
       p_game_key: gameKey,
       p_player_handle: session.playerHandle,
       p_difficulty: difficulty ?? null,
+      p_mode: mode ?? null,
     })
 
     if (error) {
@@ -64,6 +75,7 @@ export async function GET(
     return apiSuccess({
       game: gameKey,
       difficulty: difficulty ?? null,
+      mode: mode ?? null,
       rank: row?.rank ?? null,
       score: row?.score ?? null,
       completionTime: row?.completion_time ?? null,

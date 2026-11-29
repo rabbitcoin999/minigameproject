@@ -12,6 +12,8 @@ export interface GameConfig {
   scoreUnit: string
   lowerIsBetter: boolean
   hasDifficulty: boolean
+  hasMode?: boolean
+  modes?: readonly string[]
 }
 
 export const GAMES: GameConfig[] = [
@@ -131,6 +133,21 @@ export const GAMES: GameConfig[] = [
     scoreUnit: 'pts',
     lowerIsBetter: false,
     hasDifficulty: false,
+  },
+  {
+    key: 'tone-drop',
+    name: 'Tone Drop',
+    description: '6-lane rhythm game — tap notes in time with the beat!',
+    icon: '🎵',
+    color: '#a855f7',
+    gradient: 'from-purple-500 to-violet-600',
+    path: '/games/tone-drop',
+    scoreLabel: 'Score',
+    scoreUnit: '',
+    lowerIsBetter: false,
+    hasDifficulty: true,
+    hasMode: true,
+    modes: ['quick', 'standard'] as const,
   },
 ]
 
