@@ -12,6 +12,8 @@ export interface GameConfig {
   scoreUnit: string
   lowerIsBetter: boolean
   hasDifficulty: boolean
+  hasMode?: boolean
+  modes?: readonly string[]
 }
 
 export const GAMES: GameConfig[] = [
@@ -144,6 +146,8 @@ export const GAMES: GameConfig[] = [
     scoreUnit: '',
     lowerIsBetter: false,
     hasDifficulty: true,
+    hasMode: true,
+    modes: ['quick', 'standard'] as const,
   },
 ]
 

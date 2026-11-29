@@ -4,7 +4,7 @@
 -- ============================================================
 
 -- ------------------------------------------------------------
--- Leaderboard for a single game (optionally filtered by difficulty)
+-- Leaderboard for a single game (optionally filtered by difficulty and mode)
 -- Ranking: score DESC (or ASC if lower_is_better), completion_time ASC,
 --          created_at ASC as deterministic tie-breaker.
 -- Special case: when a game uses completion_time as the primary metric
@@ -15,6 +15,7 @@
 CREATE OR REPLACE FUNCTION get_leaderboard(
   p_game_key VARCHAR,
   p_difficulty VARCHAR DEFAULT NULL,
+  p_mode VARCHAR DEFAULT NULL,
   p_limit INTEGER DEFAULT 100,
   p_offset INTEGER DEFAULT 0
 )
@@ -38,12 +39,17 @@ AS $$
       gs.completion_time,
       gs.difficulty,
       gs.created_at,
+      gs.play_duration_ms,
       -- games where completion_time is the true metric: every valid attempt has it
       (g.game_key = 'memory') AS time_primary
     FROM game_scores gs
     JOIN games g ON g.id = gs.game_id
     WHERE g.game_key = p_game_key
       AND (p_difficulty IS NULL OR gs.difficulty = p_difficulty)
+      AND (p_mode IS NULL OR gs.play_duration_ms = CASE
+        WHEN p_mode = 'quick' THEN 30000
+        WHEN p_mode = 'standard' THEN 60000
+        ELSE NULL END)
       AND (g.lower_is_better OR gs.completion_time IS NOT NULL OR g.game_key <> 'memory')
   ),
   ranked AS (
@@ -116,7 +122,8 @@ $$;
 CREATE OR REPLACE FUNCTION get_player_rank(
   p_game_key VARCHAR,
   p_player_handle VARCHAR,
-  p_difficulty VARCHAR DEFAULT NULL
+  p_difficulty VARCHAR DEFAULT NULL,
+  p_mode VARCHAR DEFAULT NULL
 )
 RETURNS TABLE (
   rank BIGINT,
@@ -132,7 +139,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   WITH leaderboard AS (
-    SELECT * FROM get_leaderboard(p_game_key, p_difficulty, 1000000, 0)
+    SELECT * FROM get_leaderboard(p_game_key, p_difficulty, p_mode, 1000000, 0)
   )
   SELECT
     lb.rank,

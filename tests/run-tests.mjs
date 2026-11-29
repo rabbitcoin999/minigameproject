@@ -19,8 +19,9 @@ import {
   NOTE_FREQUENCIES,
   LANE_KEYS,
   LANE_SOLFEGE,
-  LEAD_IN_MS,
+  LEAD_IN_BEATS,
   getBeatIntervalMs,
+  getLeadInMs,
   getDifficultyConfig,
   getModeConfig,
   generateNoteSchedule,
@@ -65,10 +66,10 @@ test('tone-drop: constants match spec', () => {
 test('tone-drop: note schedule has consistent spacing and valid lanes', () => {
   const durationMs = 30_000
   const notes = generateNoteSchedule({ bpm: 120, durationMs })
-  // At 120 BPM, one note per beat; first at 500ms (lead-in), last strictly before 30000ms → 59 notes
-  assert.equal(notes.length, 59)
-  // First note targets exactly one interval after start (player needs lead-in time)
-  assert.equal(notes[0].targetTimeMs, 500)
+  // At 120 BPM, one note per beat; lead-in = 12 beats = 6000ms, last strictly before 30000ms → 48 notes
+  assert.equal(notes.length, 48)
+  // First note targets exactly lead-in time after start
+  assert.equal(notes[0].targetTimeMs, 6000)
   // Spacing is consistent
   for (let i = 1; i < notes.length; i++) {
     assert.equal(notes[i].targetTimeMs - notes[i - 1].targetTimeMs, 500)
@@ -86,6 +87,7 @@ test('tone-drop: note schedule duration invariants (all 3 difficulties x 2 modes
     for (const durationMs of [30000, 60000]) {
       const notes = generateNoteSchedule({ bpm: bpmByDifficulty[diff], durationMs })
       const interval = getBeatIntervalMs(bpmByDifficulty[diff])
+      const leadInMs = getLeadInMs(bpmByDifficulty[diff])
       // Every note lands at or before the game end
       for (const n of notes) {
         assert.ok(
@@ -94,7 +96,7 @@ test('tone-drop: note schedule duration invariants (all 3 difficulties x 2 modes
         )
       }
       // Count = floor((duration - leadIn) / interval)
-      const expectedCount = Math.floor((durationMs - LEAD_IN_MS) / interval)
+      const expectedCount = Math.floor((durationMs - leadInMs) / interval)
       assert.equal(notes.length, expectedCount)
       void diff
     }

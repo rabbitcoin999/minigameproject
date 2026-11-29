@@ -6,11 +6,12 @@ import {
   MAX_NOTE_SCORE,
   DEFAULT_DURATION_MS,
   QUICK_DURATION_MS,
-  LEAD_IN_MS,
   DIFFICULTY_BPM,
   NOTE_FREQUENCIES,
   LANE_KEYS,
   LANE_SOLFEGE,
+  LEAD_IN_BEATS,
+  getLeadInMs,
 } from './constants.ts'
 
 import type { FallingNote, Note, HitResult } from './types.ts'
@@ -21,11 +22,12 @@ export {
   MAX_NOTE_SCORE,
   DEFAULT_DURATION_MS,
   QUICK_DURATION_MS,
-  LEAD_IN_MS,
   DIFFICULTY_BPM,
   NOTE_FREQUENCIES,
   LANE_KEYS,
   LANE_SOLFEGE,
+  LEAD_IN_BEATS,
+  getLeadInMs,
 }
 
 export type { FallingNote, Note }
@@ -47,18 +49,19 @@ export function getModeConfig(mode: 'standard' | 'quick'): { durationMs: number 
 }
 
 // Generate note schedule for the full game duration.
-// First note lands after the lead-in; subsequent notes one beat interval apart.
-// Count = floor((durationMs - LEAD_IN_MS) / interval), so every note lands strictly before game end.
+// First note lands after the lead-in (12 beats); subsequent notes one beat interval apart.
+// Count = floor((durationMs - leadInMs) / interval), so every note lands strictly before game end.
 export function generateNoteSchedule(config: { bpm: number; durationMs: number }): Note[] {
   const { bpm, durationMs } = config
   const interval = getBeatIntervalMs(bpm)
-  const count = Math.floor((durationMs - LEAD_IN_MS) / interval)
+  const leadInMs = getLeadInMs(bpm)
+  const count = Math.floor((durationMs - leadInMs) / interval)
   const notes: Note[] = []
 
   for (let k = 0; k < count; k++) {
     notes.push({
       lane: Math.floor(Math.random() * LANE_COUNT),
-      targetTimeMs: LEAD_IN_MS + k * interval,
+      targetTimeMs: leadInMs + k * interval,
     })
   }
 
@@ -117,10 +120,12 @@ export function findBestNoteForLane(
 
 // Mark notes as missed if their hit window has passed.
 // Every returned note has an explicit `missed` boolean.
+// Only creates new object when missed status actually changes.
 export function markMisses(notes: FallingNote[], now: number): FallingNote[] {
   return notes.map(note => {
     if (note.hit || note.missed) return note
     const missed = note.targetTimeMs + HIT_WINDOW_MS < now
+    if (note.missed === missed) return note
     return { ...note, missed }
   })
 }

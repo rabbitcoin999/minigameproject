@@ -62,6 +62,8 @@ const config: Config = {
         // wrapper afterwards — a lingering transform would trap `position: fixed`
         // descendants (e.g. the racing game's pseudo-fullscreen).
         'page-in': 'pageIn 0.25s ease-out backwards',
+        // Lane flash for hit/miss feedback in Tone Drop
+        'flash': 'flash 0.1s ease-out',
       },
       keyframes: {
         fadeIn: {
@@ -87,6 +89,11 @@ const config: Config = {
         pageIn: {
           '0%': { transform: 'translateY(6px)', opacity: '0' },
           '100%': { transform: 'translateY(0)', opacity: '1' },
+        },
+        flash: {
+          '0%': { opacity: '1' },
+          '50%': { opacity: '0.5' },
+          '100%': { opacity: '0' },
         },
       },
     },

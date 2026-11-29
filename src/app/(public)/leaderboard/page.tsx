@@ -32,6 +32,7 @@ export default function LeaderboardPage() {
   const { player } = useAuth()
   const [selectedGame, setSelectedGame] = useState<GameKey>('snake')
   const [difficulty, setDifficulty] = useState<Difficulty | null>(null)
+  const [mode, setMode] = useState<string | null>(null)
   const [entries, setEntries] = useState<Entry[]>([])
   const [myRank, setMyRank] = useState<MyRank | null>(null)
   const [page, setPage] = useState(1)
@@ -40,10 +41,19 @@ export default function LeaderboardPage() {
 
   const game = getGameConfig(selectedGame)
 
-  // Reset page & difficulty when switching games
+  // Reset page, difficulty & mode when switching games
   useEffect(() => {
     setPage(1)
-    setDifficulty(game.hasDifficulty ? 'easy' : null)
+    if (game.hasDifficulty) {
+      setDifficulty('easy')
+    } else {
+      setDifficulty(null)
+    }
+    if (game.hasMode) {
+      setMode('quick')
+    } else {
+      setMode(null)
+    }
   }, [selectedGame]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
@@ -51,6 +61,7 @@ export default function LeaderboardPage() {
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
       if (difficulty) params.set('difficulty', difficulty)
+      if (mode) params.set('mode', mode)
 
       const res = await fetch(`/api/leaderboard/${selectedGame}?${params}`)
       if (res.ok) {
@@ -65,6 +76,7 @@ export default function LeaderboardPage() {
       if (player) {
         const meParams = new URLSearchParams()
         if (difficulty) meParams.set('difficulty', difficulty)
+        if (mode) meParams.set('mode', mode)
         const meRes = await fetch(`/api/leaderboard/${selectedGame}/me?${meParams}`)
         if (meRes.ok) {
           const meJson = await meRes.json()
@@ -82,7 +94,7 @@ export default function LeaderboardPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedGame, difficulty, page, player])
+  }, [selectedGame, difficulty, mode, page, player])
 
   useEffect(() => {
     void load()
@@ -129,9 +141,25 @@ export default function LeaderboardPage() {
         ))}
       </div>
 
-      {/* Difficulty tabs (memory only) */}
+      {/* Difficulty + Mode tabs */}
       {game.hasDifficulty && (
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
+          {game.hasMode && (game.modes ?? (['quick', 'standard'] as const)).map((m) => (
+            <button
+              key={m}
+              onClick={() => {
+                setMode(m)
+                setPage(1)
+              }}
+              className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
+                mode === m
+                  ? 'bg-primary-500/20 text-primary-300 ring-1 ring-primary-500/50'
+                  : 'text-dark-400 hover:bg-dark-800'
+              }`}
+            >
+              {m}
+            </button>
+          ))}
           {(['easy', 'medium', 'hard'] as Difficulty[]).map((d) => (
             <button
               key={d}

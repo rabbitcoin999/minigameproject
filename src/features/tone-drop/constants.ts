@@ -5,7 +5,16 @@ export const HIT_WINDOW_MS = 500
 export const MAX_NOTE_SCORE = 100
 export const DEFAULT_DURATION_MS = 60_000
 export const QUICK_DURATION_MS = 30_000
-export const LEAD_IN_MS = 500
+// Lead-in: 12 beats for comfortable visual approach (~8s at 90 BPM)
+export const LEAD_IN_BEATS = 12
+export const getLeadInMs = (bpm: number): number => {
+  const beatIntervalMs = Math.round(60_000 / bpm)
+  return LEAD_IN_BEATS * beatIntervalMs
+}
+
+// Layout constants (percentage-based for responsive design)
+export const HIT_LINE_PCT = 88
+export const NOTE_START_PCT = 5
 
 export const DIFFICULTY_BPM = {
   easy: 60,
