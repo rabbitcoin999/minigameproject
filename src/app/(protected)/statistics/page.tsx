@@ -35,7 +35,7 @@ function formatPlayTime(ms: number): string {
 }
 
 function formatBest(pb: PersonalBestView): string {
-  if (pb.gameKey === 'memory') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
+  if (pb.gameKey === 'memory' || pb.gameKey === 'heist-rush') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
   if (pb.gameKey === 'reaction') return `${pb.score} ms`
   if (pb.gameKey === 'runner') return `${pb.score} m`
   if (pb.gameKey === 'racing') return formatLapTime(pb.score)
@@ -47,7 +47,7 @@ function formatRecent(s: {
   completion_time: number | null
   games: { game_key: GameKey }
 }): string {
-  if (s.games.game_key === 'memory') return `${((s.completion_time ?? 0) / 1000).toFixed(2)}s`
+  if (s.games.game_key === 'memory' || s.games.game_key === 'heist-rush') return `${((s.completion_time ?? 0) / 1000).toFixed(2)}s`
   if (s.games.game_key === 'reaction') return `${s.score} ms`
   if (s.games.game_key === 'runner') return `${s.score} m`
   if (s.games.game_key === 'racing') return formatLapTime(s.score)

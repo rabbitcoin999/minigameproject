@@ -85,6 +85,24 @@ export const SCORE_RULES: Record<GameKey, ScoreRule> = {
     minDurationPerPoint: TONE_DROP_MIN_DURATION_PER_POINT,
     description: 'Tone Drop: normalized average score (0-100) across all notes; missed notes count as 0.',
   },
+  'heist-rush': {
+    // `completion_time` (ms) is the primary rank; `score` holds total penalty ms (tie-breaker).
+    maxScore: 300_000,
+    requiresCompletionTime: true,
+    minCompletionTime: 30_000, // the 5 stages can't physically be beaten in under 30s
+    maxCompletionTime: 600_000, // 10 minutes
+    // No minDurationPerPoint: `score` holds penalty MS, not points, so a points-per-ms rule would
+    // reject every legitimate run (8s of penalties in a 90s run already trips the 3x tolerance).
+    // The real anti-cheat lever here is the completion-time window below.
+    description: 'Heist Rush: completion_time (ms) is primary rank; score = total penalty ms.',
+  },
+  'sky-brawl': {
+    maxScore: 200_000, // endless waves; a very long, very clean run
+    // Kills are worth 100-200 pts x up to 3 (combo). Spawn pacing caps the kill rate at a few per
+    // second, so ~200 pts/s is a generous ceiling (validation adds another 3x tolerance on top).
+    minDurationPerPoint: 5,
+    description: 'Sky Brawl: score from downing enemy flyers (combo up to x3) plus wave-clear bonuses.',
+  },
 }
 
 export interface ScoreValidationInput {

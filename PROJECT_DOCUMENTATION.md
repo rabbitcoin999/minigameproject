@@ -707,18 +707,24 @@ All games follow the same architecture:
 **Config Key:** `brick-blast`  
 **Score:** Bricks destroyed × points (higher = better)  
 **Difficulty:** No  
-**Duration:** Until win (all bricks) or lose (ball lost)
+**Duration:** Until win (all destructible bricks cleared) or lose (ball lost)
 
 #### How It Works
 
 **Logic (`src/features/brick-blast/logic.ts`, `physics.ts`):**
 - Breakout/Arkanoid clone
 - Paddle at bottom, ball bounces
-- Brick grid: 10 rows × 12 cols (varies by level)
-- Brick types: Normal (1 hit), Strong (2 hits), Metal (3 hits), Unbreakable
-- Power-ups: Multi-ball, Wide paddle, Slow ball, Extra life
-- Physics: AABB collision, angle reflection based on paddle hit position
-- Levels progress with more rows, faster ball
+- Brick grid varies by level (4-7 rows × 10 cols)
+- **Special brick types** (not collectible power-ups):
+  - `normal` — 1 hit, 10 pts (green)
+  - `hard` — 2 hits, 25 pts (amber)
+  - `unbreakable` — indestructible, 0 pts (slate)
+  - `explosive` — 1 hit, 50 pts, destroys adjacent bricks in radius (red)
+  - `multiplier` — 1 hit, 5 pts × 2 = 10 pts (violet)
+- Physics: AABB circle-rect collision, angle reflection based on paddle hit position
+- Combo system: rapid hits increase multiplier up to 5×
+- Levels progress with more rows, faster ball, smaller paddle
+- **No collectible power-ups** — the "multiplier" and "explosive" are brick types, not drops
 
 **Component (`src/features/brick-blast/brick-blast.tsx`):**
 - Canvas rendering
@@ -788,19 +794,21 @@ All games follow the same architecture:
 **Config Key:** `tank-fight`  
 **Score:** Enemies destroyed × points (higher = better)  
 **Difficulty:** No  
-**Duration:** Survival waves (until death)
+**Duration:** Survival waves (until all lives lost)
 
 #### How It Works
 
 **Logic (`src/features/tank-fight/logic.ts`):**
 - Top-down arcade shooter
-- Player tank: WASD move, mouse aim, click shoot
-- Enemy tanks spawn in waves
-- Enemy types: Basic, Fast, Heavy, Shooter
-- Power-ups: Health, Rapid fire, Shield, Speed
-- Wave progression: more enemies, tougher types
-- Score per enemy: Basic=10, Fast=15, Heavy=25, Shooter=20
-- 3 lives
+- Player tank: WASD move, mouse aim, click/Space shoot
+- Enemy tanks spawn in waves (up to 20 waves)
+- **No distinct enemy types** — enemies scale uniformly per wave:
+  - Wave 1: 3 enemies, speed 80, fire rate 2000ms, health 1
+  - Per wave: +1 enemy (capped at 15), +5 speed (capped at 200), -50ms fire rate (min 500), +1 health every 3 waves (max 4)
+- **No power-ups** — pure skill-based survival
+- Score: 100 pts per kill + 500 wave bonus + 100 survival bonus per wave
+- 3 lives, respawn in center on death
+- Tank-tank collision pushes apart
 
 **Component (`src/features/tank-fight/tank-fight-game.tsx`):**
 - Canvas 2D rendering

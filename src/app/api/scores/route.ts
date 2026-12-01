@@ -22,14 +22,14 @@ export async function POST(request: NextRequest) {
       return unauthorizedResponse('You must be logged in to submit a score.')
     }
 
-    // Rate limit: 30 score submissions per minute per player
-    const limit = rateLimit(`score:${session.playerId}`, 30, 60 * 1000)
+    // Rate limit: 60 score submissions per minute per player (increased for gameplay flow)
+    const limit = rateLimit(`score:${session.playerId}`, 60, 60 * 1000)
     if (!limit.allowed) {
       return rateLimitResponse(limit.resetAt)
     }
 
     // Also rate limit by IP to prevent one IP flooding with many accounts
-    const ipLimit = rateLimit(`score-ip:${getClientIp(request.headers)}`, 120, 60 * 1000)
+    const ipLimit = rateLimit(`score-ip:${getClientIp(request.headers)}`, 240, 60 * 1000)
     if (!ipLimit.allowed) {
       return rateLimitResponse(ipLimit.resetAt)
     }

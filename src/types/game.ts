@@ -1,6 +1,18 @@
 // Game-related types
 
-export type GameKey = 'snake' | '2048' | 'memory' | 'reaction' | 'whack-a-mole' | 'runner' | 'brick-blast' | 'racing' | 'tank-fight' | 'tone-drop'
+export type GameKey =
+  | 'snake'
+  | '2048'
+  | 'memory'
+  | 'reaction'
+  | 'whack-a-mole'
+  | 'runner'
+  | 'brick-blast'
+  | 'racing'
+  | 'tank-fight'
+  | 'tone-drop'
+  | 'heist-rush'
+  | 'sky-brawl'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
 

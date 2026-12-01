@@ -41,7 +41,7 @@ AS $$
       gs.created_at,
       gs.play_duration_ms,
       -- games where completion_time is the true metric: every valid attempt has it
-      (g.game_key = 'memory') AS time_primary
+      (g.game_key = 'memory' OR g.game_key = 'heist-rush') AS time_primary
     FROM game_scores gs
     JOIN games g ON g.id = gs.game_id
     WHERE g.game_key = p_game_key

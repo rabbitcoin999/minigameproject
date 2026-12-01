@@ -2,11 +2,299 @@
 // Run: node tests/run-tests.mjs
 
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const tests = []
 function test(name, fn) {
   tests.push({ name, fn })
 }
+
+// ---------- Heist Rush ----------
+import {
+  STAGE_CONFIGS,
+  PENALTIES,
+  MATH_LOCK_PROBLEMS_PER_STAGE,
+  WIRE_CONNECT_PAIRS,
+  MEMORY_CODE_SEQUENCE_LENGTH,
+  MEMORY_CODE_TOTAL_ROUNDS,
+  GOLD_RUSH_DURATION_MS,
+  GOLD_RUSH_GRID_SIZE,
+  GOLD_RUSH_BAR_COUNT,
+  GETAWAY_DURATION_MS,
+  GETAWAY_OBSTACLE_COUNT,
+  GETAWAY_LANES,
+  GETAWAY_STUN_MS,
+  TRANSITION_DURATION_MS,
+  generateMathProblems,
+  generateWires,
+  generateSequence,
+  generateGoldBarPositions,
+  generateObstacles,
+} from '../src/features/heist-rush/constants.ts'
+
+import {
+  createMathLockState,
+  submitMathLockAnswer,
+  calculateMathLockResult,
+  createWireConnectState,
+  selectWire,
+  calculateWireConnectResult,
+  createMemoryCodeState,
+  advanceMemoryCodeShow,
+  handleMemoryCodeInput,
+  calculateMemoryCodeResult,
+  createGoldRushState,
+  collectGoldBar,
+  updateGoldRushTime,
+  calculateGoldRushResult,
+  createGetawayState,
+  movePlayer,
+  updateGetaway,
+  calculateGetawayResult,
+  createInitialGameState,
+  startGame,
+  completeStage,
+  finishTransition,
+  calculateFinalTime,
+} from '../src/features/heist-rush/logic.ts'
+
+test('heist-rush: stage configs are valid and ordered', () => {
+  assert.deepEqual(
+    STAGE_CONFIGS.map((s) => s.key),
+    ['math-lock', 'wire-connect', 'memory-code', 'gold-rush', 'getaway'],
+  )
+  for (const s of STAGE_CONFIGS) {
+    assert.ok(s.label && s.icon && s.storyText)
+    assert.ok(s.estimatedTimeMs > 0)
+  }
+})
+
+test('heist-rush: penalties are positive', () => {
+  assert.ok(PENALTIES.mathLockWrong > 0)
+  assert.ok(PENALTIES.wireConnectWrong > 0)
+  assert.ok(PENALTIES.memoryCodeMistake > 0)
+  assert.ok(PENALTIES.getawayHit > 0)
+  assert.ok(TRANSITION_DURATION_MS > 0)
+  assert.ok(GETAWAY_STUN_MS > 0)
+})
+
+test('heist-rush: generateMathProblems creates solvable problems', () => {
+  const problems = generateMathProblems(MATH_LOCK_PROBLEMS_PER_STAGE)
+  assert.equal(problems.length, MATH_LOCK_PROBLEMS_PER_STAGE)
+  for (const p of problems) {
+    assert.ok(['+', '-'].includes(p.operator))
+    assert.equal(p.answer, p.operator === '+' ? p.a + p.b : p.a - p.b)
+  }
+})
+
+test('heist-rush: generateWires creates unique colors on opposite rails', () => {
+  const wires = generateWires(WIRE_CONNECT_PAIRS)
+  assert.equal(wires.length, WIRE_CONNECT_PAIRS)
+  assert.equal(new Set(wires.map((w) => w.color)).size, WIRE_CONNECT_PAIRS)
+  for (const w of wires) {
+    assert.equal(w.connected, false)
+    assert.equal(w.leftPos.x, 20)
+    assert.equal(w.rightPos.x, 80)
+  }
+  // Right rail is shuffled, so at least one pair must be out of alignment
+  assert.ok(wires.some((w) => w.leftPos.y !== w.rightPos.y))
+})
+
+test('heist-rush: generateSequence stays inside the 4-button pad', () => {
+  for (const n of generateSequence(MEMORY_CODE_SEQUENCE_LENGTH)) {
+    assert.ok(n >= 0 && n < 4)
+  }
+})
+
+test('heist-rush: generateGoldBarPositions creates unique in-bounds cells', () => {
+  const positions = generateGoldBarPositions(GOLD_RUSH_GRID_SIZE, GOLD_RUSH_BAR_COUNT)
+  assert.equal(positions.length, GOLD_RUSH_BAR_COUNT)
+  assert.equal(new Set(positions.map((p) => `${p.x},${p.y}`)).size, GOLD_RUSH_BAR_COUNT)
+  for (const p of positions) {
+    assert.ok(p.x > 0 && p.x < 100)
+    assert.ok(p.y > 0 && p.y < 100)
+  }
+})
+
+test('heist-rush: generateObstacles stays in-lane and staggered from the top', () => {
+  const obstacles = generateObstacles(GETAWAY_OBSTACLE_COUNT, GETAWAY_LANES)
+  assert.equal(obstacles.length, GETAWAY_OBSTACLE_COUNT)
+  for (let i = 0; i < obstacles.length; i++) {
+    const o = obstacles[i]
+    assert.ok(o.lane >= 0 && o.lane < GETAWAY_LANES)
+    assert.equal(o.passed, false)
+    // Each obstacle starts near its staggered row (-i * 1000/count), entering from the top.
+    assert.ok(o.y <= 5, `obstacle ${i} starts too far down: ${o.y}`)
+    assert.ok(o.y >= -i * (1000 / GETAWAY_OBSTACLE_COUNT) - 5, `obstacle ${i} starts too high: ${o.y}`)
+  }
+})
+
+test('heist-rush: math lock state machine scores wrong attempts', () => {
+  let state = createMathLockState()
+  assert.equal(state.problems.length, MATH_LOCK_PROBLEMS_PER_STAGE)
+  assert.equal(state.currentIndex, 0)
+  assert.equal(state.wrongAttempts, 0)
+  assert.equal(state.completed, false)
+
+  state = submitMathLockAnswer(state, -1)
+  assert.equal(state.wrongAttempts, 1)
+  assert.equal(state.currentIndex, 0)
+  assert.equal(state.completed, false)
+
+  for (let i = 0; i < MATH_LOCK_PROBLEMS_PER_STAGE; i++) {
+    state = submitMathLockAnswer(state, state.problems[state.currentIndex].answer)
+  }
+  assert.equal(state.completed, true)
+
+  const result = calculateMathLockResult(state)
+  assert.equal(result.stageKey, 'math-lock')
+  assert.equal(result.success, true)
+  assert.equal(result.penaltiesMs, PENALTIES.mathLockWrong)
+  assert.ok(result.elapsedMs >= 0)
+})
+
+test('heist-rush: wire connect matches a pair and penalizes a bad one', () => {
+  const wires = generateWires(WIRE_CONNECT_PAIRS)
+  let state = createWireConnectState(wires)
+  assert.equal(state.selectedLeftId, null)
+  assert.equal(state.wrongAttempts, 0)
+
+  // A wrong pair: left of wire 0 against right of wire 1
+  state = selectWire(state, wires[0].id, true)
+  assert.equal(state.selectedLeftId, wires[0].id)
+  state = selectWire(state, wires[1].id, false)
+  assert.equal(state.wrongAttempts, 1)
+  assert.equal(state.completed, false)
+
+  // The correct pair for wire 0 is its own right-hand end
+  state = selectWire(state, wires[0].id, true)
+  state = selectWire(state, wires[0].id, false)
+  assert.ok(state.wires.find((w) => w.id === wires[0].id).connected)
+  assert.equal(state.wrongAttempts, 1) // a correct match never clears earlier penalties
+
+  const result = calculateWireConnectResult(state)
+  assert.equal(result.stageKey, 'wire-connect')
+  assert.equal(result.penaltiesMs, PENALTIES.wireConnectWrong)
+})
+
+test('heist-rush: memory code advances through all rounds when played correctly', () => {
+  let state = createMemoryCodeState()
+  assert.equal(state.sequence.length, MEMORY_CODE_SEQUENCE_LENGTH)
+  assert.equal(state.showing, true)
+  assert.equal(state.round, 1)
+
+  let guard = 0
+  while (!state.completed && guard++ < 1000) {
+    while (state.showing) state = advanceMemoryCodeShow(state)
+    for (const btn of state.sequence) {
+      state = handleMemoryCodeInput(state, btn)
+    }
+  }
+
+  assert.equal(state.completed, true)
+  assert.equal(state.wrongAttempts, 0)
+  assert.equal(state.round, MEMORY_CODE_TOTAL_ROUNDS)
+  const result = calculateMemoryCodeResult(state)
+  assert.equal(result.success, true)
+  assert.equal(result.penaltiesMs, 0)
+})
+
+test('heist-rush: memory code restarts the round on a wrong button', () => {
+  let state = createMemoryCodeState()
+  while (state.showing) state = advanceMemoryCodeShow(state)
+
+  const wrong = (state.sequence[0] + 1) % 4
+  state = handleMemoryCodeInput(state, wrong)
+
+  assert.equal(state.wrongAttempts, 1)
+  assert.equal(state.showing, true) // replays the sequence
+  assert.equal(state.currentIndex, 0)
+  assert.equal(state.round, 1) // same round, fresh sequence
+  assert.equal(calculateMemoryCodeResult(state).penaltiesMs, PENALTIES.memoryCodeMistake)
+})
+
+test('heist-rush: gold rush collects bars and completes after its duration', () => {
+  let state = createGoldRushState(GOLD_RUSH_GRID_SIZE, GOLD_RUSH_BAR_COUNT)
+  assert.equal(state.bars.length, GOLD_RUSH_BAR_COUNT)
+  assert.equal(state.collectedCount, 0)
+
+  state = collectGoldBar(state, state.bars[0].id)
+  assert.equal(state.collectedCount, 1)
+  assert.ok(state.bars.find((b) => b.id === state.bars[0].id).collected)
+  assert.equal(collectGoldBar(state, state.bars[0].id).collectedCount, 1) // re-clicking is a no-op
+
+  state = updateGoldRushTime(state, state.startTime + GOLD_RUSH_DURATION_MS + 100)
+  assert.equal(state.completed, true)
+  assert.equal(state.elapsedMs, GOLD_RUSH_DURATION_MS)
+
+  const result = calculateGoldRushResult(state)
+  assert.equal(result.stageKey, 'gold-rush')
+  assert.equal(result.elapsedMs, GOLD_RUSH_DURATION_MS)
+  assert.equal(result.penaltiesMs, 0)
+})
+
+test('heist-rush: getaway lane movement clamps at both edges', () => {
+  let state = createGetawayState(generateObstacles(GETAWAY_OBSTACLE_COUNT, GETAWAY_LANES))
+  assert.equal(state.playerLane, 1)
+
+  state = movePlayer(state, -1, state.startTime)
+  assert.equal(state.playerLane, 0)
+  state = movePlayer(state, -1, state.startTime)
+  assert.equal(state.playerLane, 0) // clamps at the left edge
+
+  for (let i = 0; i < 5; i++) state = movePlayer(state, 1, state.startTime)
+  assert.equal(state.playerLane, GETAWAY_LANES - 1) // clamps at the right edge
+})
+
+test('heist-rush: getaway hits penalize and the stun blocks movement', () => {
+  // Obstacle already inside the hit band (y 80-95) in the player's own lane
+  let state = createGetawayState([{ id: 0, lane: 1, y: 82, width: 25, height: 12, passed: false }])
+  assert.equal(state.hitCount, 0)
+
+  const t0 = state.startTime + 1000
+  state = updateGetaway(state, t0, 100)
+  assert.equal(state.hitCount, 1)
+  assert.equal(state.stunnedUntil, t0 + GETAWAY_STUN_MS)
+
+  state = movePlayer(state, 1, t0) // still stunned
+  assert.equal(state.playerLane, 1)
+  state = movePlayer(state, 1, t0 + GETAWAY_STUN_MS)
+  assert.equal(state.playerLane, 2) // free to move once the stun expires
+
+  state = updateGetaway(state, state.startTime + GETAWAY_DURATION_MS + 100, 100)
+  assert.equal(state.completed, true)
+  assert.equal(state.elapsedMs, GETAWAY_DURATION_MS)
+
+  const result = calculateGetawayResult(state)
+  assert.equal(result.stageKey, 'getaway')
+  assert.equal(result.penaltiesMs, state.hitCount * PENALTIES.getawayHit)
+})
+
+test('heist-rush: game orchestration chains 5 stages into a final time', () => {
+  let gameState = startGame(createInitialGameState())
+  assert.equal(gameState.phase, 'playing')
+  assert.equal(gameState.currentStageIndex, 0)
+
+  gameState = completeStage(gameState, { stageKey: 'math-lock', elapsedMs: 10000, penaltiesMs: 3000, success: true })
+  assert.equal(gameState.phase, 'transition')
+  assert.equal(gameState.currentStageIndex, 1)
+  assert.equal(gameState.totalPenaltiesMs, 3000)
+  assert.equal(gameState.totalElapsedMs, 10000)
+
+  gameState = finishTransition(gameState)
+  assert.equal(gameState.phase, 'playing')
+  assert.equal(gameState.isTransitioning, false)
+
+  for (let i = 1; i < STAGE_CONFIGS.length; i++) {
+    gameState = completeStage(gameState, { stageKey: STAGE_CONFIGS[i].key, elapsedMs: 10000, penaltiesMs: 0, success: true })
+  }
+
+  assert.equal(gameState.phase, 'complete')
+  assert.equal(gameState.currentStageIndex, STAGE_CONFIGS.length)
+  assert.equal(gameState.stageResults.length, 5)
+  assert.equal(calculateFinalTime(gameState), 50000 + 3000)
+})
 
 // ---------- Tone Drop ----------
 import {
@@ -1177,6 +1465,400 @@ test('tank-fight: formatting works', () => {
   assert.equal(formatTankLives(2), '♥♥♡')
   assert.equal(formatTankLives(1), '♥♡♡')
   assert.equal(formatTankLives(0), '♡♡♡')
+})
+
+// ---------- Heist Rush ----------
+// Note: the game itself submits score = total penalty ms and completionTime = run time (ms),
+// so the completion-time window is the anti-cheat lever — not a points-per-ms rule.
+test('heist-rush: score rules accept plausible runs and reject impossible ones', () => {
+  const base = { gameKey: 'heist-rush', difficulty: null }
+  assert.equal(validateScoreRules({ ...base, score: 8000, completionTime: 90000, playDurationMs: 90000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 30000, completionTime: 150000, playDurationMs: 150000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, completionTime: 45000, playDurationMs: 45000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, completionTime: 5000, playDurationMs: 5000 }).valid, false) // too fast
+  assert.equal(validateScoreRules({ ...base, score: 0, completionTime: 700000, playDurationMs: 700000 }).valid, false) // too slow
+  assert.equal(validateScoreRules({ ...base, score: 0, completionTime: null, playDurationMs: 90000 }).valid, false) // completion time required
+  assert.equal(validateScoreRules({ ...base, score: 400000, completionTime: 90000, playDurationMs: 90000 }).valid, false) // penalties over cap
+  assert.equal(validateScoreRules({ ...base, score: 100, completionTime: 90000, difficulty: 'easy', playDurationMs: 90000 }).valid, false)
+})
+
+// ---------- Sky Brawl ----------
+import {
+  createInitialState as sbCreateState,
+  startGame as sbStartGame,
+  tick as sbTick,
+  pauseGame as sbPause,
+  resumeGame as sbResume,
+  createInput as sbInput,
+  getWaveConfig as sbWaveConfig,
+  buildSpawnQueue as sbSpawnQueue,
+  getComboMultiplier as sbComboMult,
+  formatScore as sbFormatScore,
+  formatWave as sbFormatWave,
+  formatHp as sbFormatHp,
+} from '../src/features/sky-brawl/logic.ts'
+import {
+  ARENA_WIDTH as SB_W,
+  PLAYER_RADIUS as SB_PR,
+  PLAYER_MAX_HP as SB_MAX_HP,
+  PLAYER_INVULN_MS as SB_INVULN,
+  WAVE_CLEAR_BONUS_PER_WAVE as SB_CLEAR_BONUS,
+  SHOT_COOLDOWN_MS as SB_SHOT_CD,
+} from '../src/features/sky-brawl/constants.ts'
+
+// A running game with nothing that can end the wave: an inert, unhittable far-away enemy
+// stops the "wave clear" check, and the spawn queue is emptied so nothing else appears.
+function sbArena() {
+  const s = sbStartGame(1)
+  s.spawnQueue = []
+  s.enemies.push(sbEnemy({ x: 780, y: 30 }, { spawnMs: 1e9, hp: 999, maxHp: 999 }))
+  return s
+}
+
+function sbEnemy(pos, overrides = {}) {
+  return {
+    id: 9000 + Math.floor(pos.x),
+    type: 'drone',
+    pos: { ...pos },
+    vel: { x: 0, y: 0 },
+    hp: 1,
+    maxHp: 1,
+    radius: 14,
+    speed: 90,
+    facing: -1,
+    spawnMs: 0,
+    cooldownMs: 0,
+    mode: 'normal',
+    modeMs: 0,
+    target: null,
+    flashMs: 0,
+    ...overrides,
+  }
+}
+
+function sbEnemyBullet(pos, vel) {
+  return { id: 8000, pos: { ...pos }, vel: { ...vel }, owner: 'enemy', damage: 1, lifeMs: 3000, radius: 5 }
+}
+
+test('sky-brawl: initial state is idle with full HP', () => {
+  const s = sbCreateState(7)
+  assert.equal(s.phase, 'idle')
+  assert.equal(s.player.hp, SB_MAX_HP)
+  assert.equal(s.score, 0)
+  assert.equal(s.enemies.length, 0)
+})
+
+test('sky-brawl: startGame begins wave 1 with the right spawn queue', () => {
+  const s = sbStartGame(1)
+  assert.equal(s.phase, 'playing')
+  assert.equal(s.wave, 1)
+  assert.equal(s.spawnQueue.length, sbWaveConfig(1).total)
+  assert.ok(s.spawnQueue.every((t) => t === 'drone'))
+})
+
+test('sky-brawl: wave config scales, introduces new enemy types and caps out', () => {
+  assert.deepEqual([sbWaveConfig(1).shooters, sbWaveConfig(1).divers], [0, 0])
+  assert.ok(sbWaveConfig(2).shooters >= 1)
+  assert.equal(sbWaveConfig(3).divers, 0)
+  assert.ok(sbWaveConfig(4).divers >= 1)
+  assert.ok(sbWaveConfig(5).total > sbWaveConfig(1).total)
+  const late = sbWaveConfig(500)
+  assert.ok(late.drones <= 8 && late.shooters <= 4 && late.divers <= 3)
+  assert.ok(late.speedScale <= 1.8)
+  assert.ok(late.fireIntervalMs >= 1100)
+})
+
+test('sky-brawl: spawn queue matches config and interleaves types', () => {
+  const q = sbSpawnQueue(6)
+  const cfg = sbWaveConfig(6)
+  assert.equal(q.length, cfg.total)
+  assert.equal(q.filter((t) => t === 'drone').length, cfg.drones)
+  assert.equal(q.filter((t) => t === 'shooter').length, cfg.shooters)
+  assert.equal(q.filter((t) => t === 'diver').length, cfg.divers)
+  assert.deepEqual(q.slice(0, 3), ['drone', 'shooter', 'diver'])
+})
+
+test('sky-brawl: combo multiplier steps x1 / x2 / x3', () => {
+  assert.equal(sbComboMult(0), 1)
+  assert.equal(sbComboMult(4), 1)
+  assert.equal(sbComboMult(5), 2)
+  assert.equal(sbComboMult(9), 2)
+  assert.equal(sbComboMult(10), 3)
+  assert.equal(sbComboMult(999), 3)
+})
+
+test('sky-brawl: tick is a no-op while idle, paused or game over', () => {
+  const idle = sbCreateState(1)
+  assert.equal(sbTick(idle, sbInput({ moveX: 1 }), 16), idle)
+  const paused = sbPause(sbStartGame(1))
+  assert.equal(sbTick(paused, sbInput({ moveX: 1 }), 16), paused)
+  const over = { ...sbStartGame(1), phase: 'gameOver' }
+  assert.equal(sbTick(over, sbInput(), 16), over)
+})
+
+test('sky-brawl: tick does not mutate its input state', () => {
+  const s = sbArena()
+  const before = JSON.stringify(s)
+  sbTick(s, sbInput({ moveX: 1, shoot: true, slash: true }), 16)
+  assert.equal(JSON.stringify(s), before)
+})
+
+test('sky-brawl: dt is clamped so lag spikes cannot teleport', () => {
+  const s = sbArena()
+  const next = sbTick(s, sbInput(), 10_000)
+  assert.equal(next.elapsedMs, 50)
+})
+
+test('sky-brawl: simulation is deterministic for a given seed', () => {
+  const run = () => {
+    let s = sbStartGame(1234)
+    for (let i = 0; i < 400; i++) {
+      s = sbTick(s, sbInput({ moveX: i % 90 < 45 ? 1 : -1, moveY: i % 60 < 30 ? 1 : -1, shoot: true, slash: i % 50 === 0 }), 16)
+    }
+    return JSON.stringify(s)
+  }
+  assert.equal(run(), run())
+})
+
+test('sky-brawl: player flies right and is clamped to the arena', () => {
+  let s = sbArena()
+  const startX = s.player.pos.x
+  for (let i = 0; i < 20; i++) s = sbTick(s, sbInput({ moveX: 1 }), 16)
+  assert.ok(s.player.pos.x > startX)
+  assert.equal(s.player.facing, 1)
+  for (let i = 0; i < 300; i++) s = sbTick(s, sbInput({ moveX: 1 }), 16)
+  assert.equal(s.player.pos.x, SB_W - SB_PR)
+  for (let i = 0; i < 60; i++) s = sbTick(s, sbInput({ moveX: -1 }), 16)
+  assert.equal(s.player.facing, -1)
+})
+
+test('sky-brawl: shooting spawns a projectile and respects the cooldown', () => {
+  let s = sbArena()
+  s = sbTick(s, sbInput({ shoot: true }), 16)
+  assert.equal(s.projectiles.filter((p) => p.owner === 'player').length, 1)
+  assert.ok(s.events.includes('shot'))
+  s = sbTick(s, sbInput({ shoot: true }), 16)
+  assert.equal(s.projectiles.filter((p) => p.owner === 'player').length, 1)
+  for (let i = 0; i < Math.ceil(SB_SHOT_CD / 16) + 1; i++) s = sbTick(s, sbInput({ shoot: true }), 16)
+  assert.ok(s.projectiles.filter((p) => p.owner === 'player').length >= 2)
+})
+
+test('sky-brawl: slash damages enemies in front once per swing, not those behind', () => {
+  let s = sbArena()
+  const px = s.player.pos.x
+  const py = s.player.pos.y
+  s.enemies.push(sbEnemy({ x: px + 50, y: py }, { id: 1, hp: 5, maxHp: 5 }))
+  s.enemies.push(sbEnemy({ x: px - 50, y: py }, { id: 2, hp: 5, maxHp: 5 }))
+  s = sbTick(s, sbInput({ slash: true }), 16)
+  assert.ok(s.events.includes('slash'))
+  assert.equal(s.enemies.find((e) => e.id === 1).hp, 3)
+  assert.equal(s.enemies.find((e) => e.id === 2).hp, 5)
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.enemies.find((e) => e.id === 1).hp, 3)
+})
+
+test('sky-brawl: slash reflects enemy bullets back at the enemies', () => {
+  let s = sbArena()
+  s.projectiles.push(sbEnemyBullet({ x: s.player.pos.x + 40, y: s.player.pos.y }, { x: -250, y: 0 }))
+  s = sbTick(s, sbInput({ slash: true }), 16)
+  assert.ok(s.events.includes('reflect'))
+  const bullet = s.projectiles[0]
+  assert.equal(bullet.owner, 'player')
+  assert.ok(bullet.vel.x > 0)
+  assert.equal(s.player.hp, SB_MAX_HP)
+})
+
+test('sky-brawl: killing an enemy with shots scores 100 and starts a combo', () => {
+  let s = sbArena()
+  s.enemies.push(sbEnemy({ x: s.player.pos.x + 80, y: s.player.pos.y }, { id: 1 }))
+  for (let i = 0; i < 30 && s.kills === 0; i++) s = sbTick(s, sbInput({ shoot: true }), 16)
+  assert.equal(s.kills, 1)
+  assert.equal(s.score, 100)
+  assert.equal(s.combo, 1)
+  assert.ok(s.events.includes('enemyKilled') || s.kills === 1)
+})
+
+test('sky-brawl: combo multiplier boosts kill score', () => {
+  let s = sbArena()
+  s.combo = 4
+  s.comboMs = 2500
+  s.enemies.push(sbEnemy({ x: s.player.pos.x + 80, y: s.player.pos.y }, { id: 1 }))
+  for (let i = 0; i < 30 && s.kills === 0; i++) s = sbTick(s, sbInput({ shoot: true }), 16)
+  assert.equal(s.combo, 5)
+  assert.equal(s.score, 200) // 100 x2
+})
+
+test('sky-brawl: combo expires when no kill lands in time', () => {
+  let s = sbArena()
+  s.combo = 3
+  s.comboMs = 100
+  for (let i = 0; i < 10; i++) s = sbTick(s, sbInput(), 16)
+  assert.equal(s.combo, 0)
+})
+
+test('sky-brawl: getting hit costs 1 HP, resets combo and grants brief invulnerability', () => {
+  let s = sbArena()
+  s.combo = 3
+  s.comboMs = 2000
+  s.projectiles.push(sbEnemyBullet(s.player.pos, { x: 0, y: 0 }))
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.player.hp, SB_MAX_HP - 1)
+  assert.equal(s.combo, 0)
+  assert.equal(s.player.invulnMs, SB_INVULN)
+  assert.ok(s.events.includes('playerHit'))
+  s.projectiles.push(sbEnemyBullet(s.player.pos, { x: 0, y: 0 }))
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.player.hp, SB_MAX_HP - 1)
+})
+
+test('sky-brawl: enemy body contact hurts the player', () => {
+  let s = sbArena()
+  s.enemies.push(sbEnemy({ x: s.player.pos.x + 10, y: s.player.pos.y }, { id: 1, hp: 5, maxHp: 5 }))
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.player.hp, SB_MAX_HP - 1)
+})
+
+test('sky-brawl: enemies fading in are harmless and unhittable', () => {
+  let s = sbArena()
+  s.enemies.push(sbEnemy({ x: s.player.pos.x + 10, y: s.player.pos.y }, { id: 1, spawnMs: 450 }))
+  s = sbTick(s, sbInput({ slash: true }), 16)
+  assert.equal(s.player.hp, SB_MAX_HP)
+  assert.equal(s.enemies.find((e) => e.id === 1).hp, 1)
+})
+
+test('sky-brawl: losing the last HP ends the game', () => {
+  let s = sbArena()
+  s.player.hp = 1
+  s.projectiles.push(sbEnemyBullet(s.player.pos, { x: 0, y: 0 }))
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.player.hp, 0)
+  assert.equal(s.phase, 'gameOver')
+  assert.ok(s.events.includes('gameOver'))
+  assert.equal(sbTick(s, sbInput(), 16), s)
+})
+
+test('sky-brawl: clearing a wave awards a bonus, heals 1 HP, then starts the next wave', () => {
+  let s = sbStartGame(1)
+  s.spawnQueue = []
+  s.enemies = []
+  s.player.hp = 3
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.phase, 'waveTransition')
+  assert.ok(s.events.includes('waveClear'))
+  assert.equal(s.score, SB_CLEAR_BONUS * 1)
+  assert.equal(s.player.hp, 4)
+  for (let i = 0; i < 80 && s.phase === 'waveTransition'; i++) s = sbTick(s, sbInput(), 50)
+  assert.equal(s.phase, 'playing')
+  assert.equal(s.wave, 2)
+  assert.equal(s.spawnQueue.length, sbWaveConfig(2).total)
+})
+
+test('sky-brawl: healing from a wave clear never exceeds max HP', () => {
+  let s = sbStartGame(1)
+  s.spawnQueue = []
+  s.enemies = []
+  s = sbTick(s, sbInput(), 16)
+  assert.equal(s.player.hp, SB_MAX_HP)
+})
+
+test('sky-brawl: enemies spawn over time and a full wave can be played', () => {
+  let s = sbStartGame(5)
+  for (let i = 0; i < 200; i++) s = sbTick(s, sbInput(), 16)
+  assert.ok(s.enemies.length > 0 || s.kills > 0 || s.phase === 'gameOver')
+  assert.ok(s.spawnQueue.length < sbWaveConfig(1).total)
+})
+
+test('sky-brawl: pause and resume restore the previous phase', () => {
+  const s = sbStartGame(1)
+  const p = sbPause(s)
+  assert.equal(p.phase, 'paused')
+  assert.equal(p.pausedFrom, 'playing')
+  assert.equal(sbResume(p).phase, 'playing')
+
+  const wt = { ...sbStartGame(1), phase: 'waveTransition' }
+  assert.equal(sbResume(sbPause(wt)).phase, 'waveTransition')
+
+  const idle = sbCreateState(1)
+  assert.equal(sbPause(idle), idle)
+  assert.equal(sbResume(s), s)
+})
+
+test('sky-brawl: formatters', () => {
+  assert.equal(sbFormatScore(0), '0 pts')
+  assert.equal(sbFormatScore(12500), '12,500 pts')
+  assert.equal(sbFormatWave(3), 'Wave 3')
+  assert.equal(sbFormatHp(5, 5), '♥♥♥♥♥')
+  assert.equal(sbFormatHp(2, 5), '♥♥♡♡♡')
+  assert.equal(sbFormatHp(0, 5), '♡♡♡♡♡')
+})
+
+// Regression: the game-over submit effect used to gate on the `hud` state mirror, which lags
+// the simulation by one frame. Restarting from the game-over screen left hud.phase === 'gameOver'
+// while the ref already held the fresh run, so the effect fired with score 0 / durationMs 0 and
+// consumed the once-per-run flag — silently discarding the real score of the run that just ended.
+//
+// There is no DOM test harness in this repo (tests are pure logic + static source guards, see
+// tests/components/*), so this guard is static: it pins where the phase is read from. Verified to
+// fail against the pre-fix source, which gated on `hud.phase`.
+test('sky-brawl: submit effect gates on stateRef, not the lagging hud mirror', () => {
+  const src = readFileSync(resolve('src/features/sky-brawl/sky-brawl-game.tsx'), 'utf-8')
+  const effect = src.slice(
+    src.indexOf('// Submit the score once per run'),
+    src.indexOf('const handleStart'),
+  )
+  assert.ok(effect.length > 0, 'submit effect not found')
+  assert.doesNotMatch(
+    effect,
+    /if\s*\(\s*hud\.phase\s*!==\s*'gameOver'/,
+    'submit effect must not gate on the lagging hud mirror',
+  )
+  assert.match(
+    effect,
+    /finalState\.phase\s*!==\s*'gameOver'/,
+    'submit effect must gate on the authoritative stateRef phase',
+  )
+})
+
+test('sky-brawl: score rules accept plausible runs and reject impossible ones', () => {
+  const base = { gameKey: 'sky-brawl', completionTime: null, difficulty: null }
+  assert.equal(validateScoreRules({ ...base, score: 6050, playDurationMs: 55000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, playDurationMs: 5000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 6050, playDurationMs: null }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 50000, playDurationMs: 10000 }).valid, false) // 5000 pts/s
+  assert.equal(validateScoreRules({ ...base, score: 250000, playDurationMs: 3_000_000 }).valid, false) // over max
+  assert.equal(validateScoreRules({ ...base, score: 100, difficulty: 'easy', playDurationMs: 30000 }).valid, false)
+})
+
+// ---------- Leaderboard page (source guards — no DOM harness in this repo) ----------
+const leaderboardSource = readFileSync(resolve('src/app/(public)/leaderboard/page.tsx'), 'utf-8')
+
+test('leaderboard: rank banner carries completionTime (time-based games show time, not score)', () => {
+  // The banner formats the player's best via formatScore; if completionTime is dropped,
+  // time-primary games (memory, heist-rush) fall through to the raw score column —
+  // which for heist-rush is penalty-ms, so a clean run rendered as "best 0 pts".
+  const banner = leaderboardSource.slice(
+    leaderboardSource.indexOf('Your rank:'),
+    leaderboardSource.indexOf(')}\n            </span>'),
+  )
+  assert.ok(banner.length > 0, 'rank banner block not found')
+  assert.match(banner, /completionTime:\s*myRank\.completionTime/, 'banner must pass myRank.completionTime to formatScore')
+  assert.doesNotMatch(banner, /completionTime:\s*null/, 'banner must not hardcode completionTime: null')
+  assert.match(
+    leaderboardSource,
+    /setMyRank\(\{[\s\S]*?completionTime:\s*meJson\.data\.completionTime/,
+    'the /me response completionTime must be stored in myRank state',
+  )
+})
+
+test('leaderboard: skips the request for difficulty-split games until a difficulty is chosen', () => {
+  // memory & tone-drop have hasDifficulty and the API 400s (DIFFICULTY_REQUIRED) without it.
+  // Tab-switch resets difficulty to null, so without this guard the first load of every
+  // tab-switch fires a guaranteed 400 (both the board and the /me call).
+  assert.match(
+    leaderboardSource,
+    /if\s*\(game\.hasDifficulty\s*&&\s*!difficulty\)/,
+    'load() must bail out when a difficulty-split game has no difficulty yet',
+  )
 })
 
 // ----------

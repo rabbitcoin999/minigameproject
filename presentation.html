@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MiniGames Platform 專案簡報</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #0a0f1a;
+  --bg-elevated: #111827;
+  --bg-card: #1e293b;
+  --fg: #f1f5f9;
+  --fg-muted: #94a3b8;
+  --accent: #06b6d4;
+  --accent-glow: #22d3ee;
+  --accent-2: #a855f7;
+  --accent-3: #22c55e;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --border: #334155;
+  --card-radius: 16px;
+  --spacing: 24px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f8fafc;
+    --bg-elevated: #ffffff;
+    --bg-card: #f1f5f9;
+    --fg: #0f172a;
+    --fg-muted: #475569;
+    --accent: #0891b2;
+    --accent-glow: #06b6d4;
+    --accent-2: #9333ea;
+    --accent-3: #16a34a;
+    --danger: #dc2626;
+    --warning: #d97706;
+    --border: #cbd5e1;
+    color-scheme: light;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0a0f1a;
+  --bg-elevated: #111827;
+  --bg-card: #1e293b;
+  --fg: #f1f5f9;
+  --fg-muted: #94a3b8;
+  --accent: #06b6d4;
+  --accent-glow: #22d3ee;
+  --accent-2: #a855f7;
+  --accent-3: #22c55e;
+  --danger: #ef4444;
+  --warning: #f59e0b;
+  --border: #334155;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Noto Sans TC', system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  line-height: 1.6;
+  min-height: 100vh;
+  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(40px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+h1, h2, h3, h4 { font-family: 'Space Grotesk', 'Noto Sans TC', sans-serif; font-weight: 700; line-height: 1.2; }
+h1 { font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 900; letter-spacing: -0.02em; }
+h2 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 700; }
+h3 { font-size: clamp(1.25rem, 3vw, 1.5rem); font-weight: 600; }
+p { color: var(--fg-muted); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Layout */
+.container { max-width: 1200px; margin: 0 auto; }
+.section { padding: 80px 0; }
+.section-alt { background: var(--bg-elevated); }
+.section-header { text-align: center; margin-bottom: 60px; }
+.section-header h2 { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.section-header p { max-width: 600px; margin: 16px auto 0; font-size: 1.125rem; }
+
+/* Cards */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  padding: 32px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px rgba(0,0,0,0.3);
+  border-color: var(--accent);
+}
+.card-icon { font-size: 2.5rem; margin-bottom: 16px; display: block; }
+.card h3 { margin-bottom: 8px; }
+.card p { font-size: 0.95rem; }
+
+/* Badges */
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600; font-family: 'Space Grotesk', sans-serif;
+}
+.badge-tech { background: rgba(6,182,212,0.15); color: var(--accent); border: 1px solid rgba(6,182,212,0.3); }
+.badge-game { background: rgba(168,85,247,0.15); color: var(--accent-2); border: 1px solid rgba(168,85,247,0.3); }
+.badge-security { background: rgba(34,197,94,0.15); color: var(--accent-3); border: 1px solid rgba(34,197,94,0.3); }
+.badge-db { background: rgba(245,158,11,0.15); color: var(--warning); border: 1px solid rgba(245,158,11,0.3); }
+
+/* Hero */
+.hero { min-height: 100vh; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.hero::before {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(6,182,212,0.15) 0%, transparent 70%),
+              radial-gradient(ellipse 60% 40% at 100% 100%, rgba(168,85,247,0.1) 0%, transparent 60%);
+  pointer-events: none;
+}
+.hero-content { text-align: center; z-index: 1; max-width: 800px; padding: 0 24px; }
+.hero-tag { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px; font-size: 0.875rem; color: var(--fg-muted); margin-bottom: 24px; }
+.hero-tag span { color: var(--accent); font-weight: 600; }
+.hero h1 { margin-bottom: 24px; }
+.hero h1 span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.hero p { font-size: 1.25rem; max-width: 600px; margin: 0 auto 40px; }
+.hero-buttons { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 14px 28px; border-radius: 12px;
+  font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 1rem;
+  border: none; cursor: pointer; transition: all 0.2s ease;
+}
+.btn-primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #0a0f1a; }
+.btn-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(6,182,212,0.4); }
+.btn-secondary { background: var(--bg-card); color: var(--fg); border: 1px solid var(--border); }
+.btn-secondary:hover { border-color: var(--accent); }
+
+/* Game Cards */
+.game-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
+.game-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--card-radius);
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.game-card:hover { transform: translateY(-4px); box-shadow: 0 20px 40px rgba(0,0,0,0.3); }
+.game-card-header { padding: 24px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 16px; }
+.game-icon { font-size: 3rem; }
+.game-info h3 { margin: 0; }
+.game-meta { display: flex; gap: 12px; margin-top: 8px; font-size: 0.8rem; color: var(--fg-muted); }
+.game-meta span { display: flex; align-items: center; gap: 4px; }
+.game-body { padding: 24px; }
+.game-features { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.game-features li { padding: 8px 12px; background: var(--bg-elevated); border-radius: 8px; font-size: 0.875rem; display: flex; align-items: center; gap: 8px; }
+.game-features li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+
+/* Tech Stack */
+.tech-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.tech-item {
+  display: flex; align-items: center; gap: 16px;
+  padding: 20px 24px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px;
+}
+.tech-icon { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-radius: 12px; font-size: 1.5rem; }
+.tech-name { font-weight: 600; }
+.tech-version { color: var(--fg-muted); font-size: 0.875rem; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+th { font-family: 'Space Grotesk', sans-serif; font-weight: 600; color: var(--fg); background: var(--bg-elevated); }
+td { color: var(--fg-muted); }
+tr:hover td { color: var(--fg); }
+.code { font-family: 'Space Grotesk', monospace; background: var(--bg); padding: 2px 6px; border-radius: 4px; font-size: 0.85em; }
+
+/* Steps */
+.steps { display: flex; flex-direction: column; gap: 24px; max-width: 900px; margin: 0 auto; }
+.step { display: flex; gap: 20px; padding: 24px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--card-radius); flex-wrap: wrap; }
+.step-num { flex-shrink: 0; width: 44px; height: 44px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); display: flex; align-items: center; justify-content: center; font-family: 'Space Grotesk', sans-serif; font-size: 1.25rem; font-weight: 700; color: #0a0f1a; }
+.step-content { min-width: 0; flex: 1; }
+.step-content h3 { margin-bottom: 6px; font-size: 1.1rem; word-break: break-word; }
+.step-content p { color: var(--fg-muted); margin: 0; font-size: 0.9rem; line-height: 1.6; word-break: break-word; overflow-wrap: anywhere; }
+.step-content code { font-size: 0.85em; }
+
+/* Footer */
+.footer { padding: 60px 0; text-align: center; border-top: 1px solid var(--border); }
+.footer p { margin: 8px 0; }
+
+/* Theme Toggle */
+.theme-toggle {
+  position: fixed; top: 24px; right: 24px; z-index: 100;
+  width: 48px; height: 48px; border-radius: 50%;
+  background: var(--bg-card); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 1.25rem;
+  transition: transform 0.2s, border-color 0.2s;
+}
+.theme-toggle:hover { transform: scale(1.1); border-color: var(--accent); }
+.theme-toggle:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Animations */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+.fade-in { opacity: 0; transform: translateY(20px); animation: fadeIn 0.6s ease forwards; }
+@keyframes fadeIn { to { opacity: 1; transform: translateY(0); } }
+.delay-1 { animation-delay: 0.1s; }
+.delay-2 { animation-delay: 0.2s; }
+.delay-3 { animation-delay: 0.3s; }
+.delay-4 { animation-delay: 0.4s; }
+.delay-5 { animation-delay: 0.5s; }
+.delay-6 { animation-delay: 0.6s; }
+
+/* Code blocks */
+pre { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 20px; overflow-x: auto; font-size: 0.85rem; line-height: 1.7; }
+code { font-family: 'Space Grotesk', monospace; }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .section { padding: 60px 0; }
+  .hero { min-height: auto; padding: 100px 0 60px; }
+  .game-features { grid-template-columns: 1fr; }
+  .step { flex-direction: column; gap: 16px; }
+  .tech-item { flex-direction: column; text-align: center; }
+  .step-content p { font-size: 0.85rem; }
+  .step-content code { font-size: 0.75em; }
+}
+</style>
+</head>
+<body>
+<button class="theme-toggle" id="themeToggle" aria-label="切換主題">🌙</button>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-content fade-in">
+    <div class="hero-tag">
+      <span>Next.js 14</span> • <span>TypeScript</span> • <span>Supabase</span> • <span>Tailwind CSS</span>
+    </div>
+    <h1>MiniGames <span>Platform</span></h1>
+    <p>全棧線上迷你遊戲平台 — 12款經典與原創遊戲、自定認證、全球排行榜、反作弊系統</p>
+    <div class="hero-buttons">
+      <button class="btn btn-primary" onclick="document.getElementById('overview').scrollIntoView({behavior:'smooth'})">專案概覽</button>
+      <button class="btn btn-secondary" onclick="document.getElementById('games').scrollIntoView({behavior:'smooth'})">查看所有遊戲</button>
+    </div>
+    <div class="hero-links" style="margin-top:24px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;">
+      <a href="https://github.com/rabbitcoin999/minigameproject" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:10px 20px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;color:var(--fg);font-size:0.9rem;font-weight:500;transition:all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0112 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/></svg>
+        GitHub 專案
+      </a>
+      <a href="https://minigameproject.vercel.app/" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:10px 20px;background:linear-gradient(135deg,var(--accent),var(--accent-2));border-radius:10px;color:#0a0f1a;font-weight:600;font-size:0.9rem;transition:transform 0.2s,box-shadow 0.2s;" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 8px 24px rgba(6,182,212,0.4)'" onmouseout="this.style.transform='translateY(0)';this.style.boxShadow='none'">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        線上體驗
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- OVERVIEW -->
+<section id="overview" class="section">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>專案概覽</h2>
+      <p>使用現代 Web 技術棧構建的生產級迷你遊戲平台，具備完整的認證、計分、排行榜與防作弊機制</p>
+    </div>
+
+    <div class="card-grid">
+      <article class="card fade-in delay-1">
+        <span class="card-icon">🎮</span>
+        <h3>12 款完整遊戲</h3>
+        <p>涵蓋經典遊戲（貪食蛇、2048、記憶翻牌、反應測試、打地鼠）與原創遊戲（霓虹跑者、磚塊爆破、極速賽車、坦克大戰、音調下落、搶劫速攻、空戰格鬥）</p>
+      </article>
+      <article class="card fade-in delay-2">
+        <span class="card-icon">🔐</span>
+        <h3>自定 Player ID 認證</h3>
+        <p>無需 Email/Google，Player ID + 密碼註冊登入。bcrypt 雜湊、HTTP-only JWT Cookie、速率限制、30天會話</p>
+        <div class="badges"><span class="badge badge-security">bcrypt</span><span class="badge badge-security">JWT</span><span class="badge badge-security">Rate Limit</span></div>
+      </article>
+      <article class="card fade-in delay-3">
+        <span class="card-icon">🏆</span>
+        <h3>全球排行榜系統</h3>
+        <p>4 種排名模式：分數優先、時間優先、難度分榜、模式分榜。PostgreSQL RPC 函式，單查詢完成去重與分頁</p>
+        <div class="badges"><span class="badge badge-db">PostgreSQL</span><span class="badge badge-db">RPC</span></div>
+      </article>
+      <article class="card fade-in delay-4">
+        <span class="card-icon">🛡️</span>
+        <h3>伺服器端分數驗證</h3>
+        <p>每款遊戲定義分數規則（上限、時間合理性、必填欄位）。反作弊：遊戲會話 Token、持續時間驗證、RLS 防護</p>
+        <div class="badges"><span class="badge badge-security">Anti-cheat</span><span class="badge badge-security">Zod</span></div>
+      </article>
+      <article class="card fade-in delay-5">
+        <span class="card-icon">🔊</span>
+        <h3>程序化音效系統</h3>
+        <p>Web Audio API 即時合成，零音檔依賴。主音量/SFX/音樂獨立控制，空間音效支援，低延遲預解碼</p>
+        <div class="badges"><span class="badge badge-tech">Web Audio API</span><span class="badge badge-tech">Procedural</span></div>
+      </article>
+      <article class="card fade-in delay-6">
+        <span class="card-icon">📱</span>
+        <h3>響應式暗色 UI</h3>
+        <p>桌機/平板/手機完美適配。全螢幕模式（真全螢幕 + 偽全螢幕降級）。觸控/鍵盤/滑鼠多重輸入支援</p>
+        <div class="badges"><span class="badge badge-tech">Tailwind</span><span class="badge badge-tech">Fullscreen API</span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- TECH STACK -->
+<section id="tech" class="section section-alt">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>技術棧</h2>
+      <p>穩定、相容、無不必要依賴的現代技術選型</p>
+    </div>
+    <div class="tech-grid">
+      <div class="tech-item fade-in delay-1"><span class="tech-icon">⚛️</span><div><div class="tech-name">Next.js (App Router)</div><div class="tech-version">14.2.15</div></div></div>
+      <div class="tech-item fade-in delay-2"><span class="tech-icon">📘</span><div><div class="tech-name">TypeScript</div><div class="tech-version">5.6.2</div></div></div>
+      <div class="tech-item fade-in delay-3"><span class="tech-icon">🎨</span><div><div class="tech-name">Tailwind CSS</div><div class="tech-version">3.4.13</div></div></div>
+      <div class="tech-item fade-in delay-4"><span class="tech-icon">🗄️</span><div><div class="tech-name">PostgreSQL (Supabase)</div><div class="tech-version">2.45.4</div></div></div>
+      <div class="tech-item fade-in delay-5"><span class="tech-icon">🔑</span><div><div class="tech-name">jose (JWT)</div><div class="tech-version">5.9.3</div></div></div>
+      <div class="tech-item fade-in delay-6"><span class="tech-icon">🔒</span><div><div class="tech-name">bcryptjs</div><div class="tech-version">2.4.3</div></div></div>
+      <div class="tech-item fade-in"><span class="tech-icon">✅</span><div><div class="tech-name">Zod</div><div class="tech-version">3.23.8</div></div></div>
+      <div class="tech-item fade-in"><span class="tech-icon">🎮</span><div><div class="tech-name">Three.js</div><div class="tech-version">0.187.0</div></div></div>
+      <div class="tech-item fade-in"><span class="tech-icon">▲</span><div><div class="tech-name">Vercel</div><div class="tech-version">部署平台</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- GAMES CATALOG -->
+<section id="games" class="section">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>12 款遊戲詳解</h2>
+      <p>每款遊戲採用「純邏輯 + React 元件 + 頁面 + 中央註冊」架構，邏輯零 React 依賴、完全可測試</p>
+    </div>
+
+    <!-- Snake -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🐍</span>
+        <div class="game-info">
+          <h3>貪食蛇 Snake</h3>
+          <div class="game-meta">
+            <span>分數：食物×10</span><span>越高越好</span><span>無難度</span><span>無限制時長</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>20×20 格子網格</li><li>Canvas 60 FPS 遊戲循環</li>
+          <li>觸控滑動/鍵盤 WASD</li><li>牆壁/自我碰撞判定</li>
+          <li>個人最佳記錄顯示</li><li>全螢幕模式支援</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- 2048 -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🔢</span>
+        <div class="game-info">
+          <h3>2048</h3>
+          <div class="game-meta">
+            <span>分數：合併總和</span><span>越高越好</span><span>無難度</span><span>無限制時長</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>4×4 合併遊戲</li><li>CSS Grid 動畫渲染</li>
+          <li>觸控滑動門檻檢測</li><li>90% 生成 2 / 10% 生成 4</li>
+          <li>達 2048 可繼續遊玩</li><li>新紀錄動畫特效</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Memory -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🃏</span>
+        <div class="game-info">
+          <h3>記憶翻牌 Memory</h3>
+          <div class="game-meta">
+            <span>分數：步數</span><span>越低越好 ⬇</span><span>3 難度</span><span>完成時間計算</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>簡單 4×3 / 普通 6×4 / 困難 8×5</li><li>CSS 3D 翻牌動畫</li>
+          <li>不配對 800ms 翻回</li><li>排行榜：時間主鍵 + 步數副鍵</li>
+          <li>難度分榜（獨立計算）</li><li>計時器即時顯示</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Reaction -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">⚡</span>
+        <div class="game-info">
+          <h3>反應測試 Reaction</h3>
+          <div class="game-meta">
+            <span>分數：平均 ms</span><span>越低越好 ⬇</span><span>無難度</span><span>5 回合制</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>紅→綠 隨機延遲 2-5s</li><li>全螢幕點擊區域</li>
+          <li>過早點擊偵測（誤觸）</li><li>單輪結果 + 平均值顯示</li>
+          <li>防按鈕吞噬點擊</li><li>人類極限 50ms 下限驗證</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Whack-a-Mole -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🔨</span>
+        <div class="game-info">
+          <h3>打地鼠 Whack-a-Mole</h3>
+          <div class="game-meta">
+            <span>分數：擊中×10</span><span>越高越好</span><span>無難度</span><span>固定 30 秒</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>3×3 = 9 個洞</li><li>地鼠彈出 800-1200ms</li>
+          <li>生成間隔 600-1000ms</li><li>倒數計時器</li>
+          <li>Ref guard 防重複提交</li><li>連擊連續顯示</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Neon Runner -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🏃</span>
+        <div class="game-info">
+          <h3>霓虹跑者 Neon Runner</h3>
+          <div class="game-meta">
+            <span>分數：距離 (m)</span><span>越高越好</span><span>無難度</span><span>無限制 (撞擊結束)</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>Three.js 3D 無限跑酷</li><li>3 軌道切換</li>
+          <li>跳躍/滑行/衝刺</li><li>程序化障礙生成</li>
+          <li>粒子特效 + 霓虹美術</li><li>手機觸控三區域</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Brick Blast -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🧱</span>
+        <div class="game-info">
+          <h3>磚塊爆破 Brick Blast</h3>
+          <div class="game-meta">
+            <span>分數：磚塊得分</span><span>越高越好</span><span>無難度</span><span>6 關卡遞增</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>Breakout/Arkanoid 經典玩法</li><li>AABB 圓矩形碰撞物理</li>
+          <li>5 種磚塊：普通/硬質/不可破/爆炸/雙倍</li>
+          <li>連擊加成最高 5×</li><li>道具：多球/寬板/慢球/加命</li>
+          <li>單元測試覆蓋物理邏輯</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Apex Racing -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🏎️</span>
+        <div class="game-info">
+          <h3>極速賽車 Apex Racing</h3>
+          <div class="game-meta">
+            <span>分數：最佳單圈 ms</span><span>越低越好 ⬇</span><span>無難度</span><span>3 圈制</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>Three.js 3D 賽道 + 天空盒</li><li>3 AI 車手（路點跟隨）</li>
+          <li>街機物理：漂移/氮氣加速</li><li>分段計時顯示</li>
+          <li>小地圖/名次/氮氣條 UI</li><li>偽全螢幕降級支援</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Tank Fight -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🚀</span>
+        <div class="game-info">
+          <h3>坦克大戰 Tank Fight</h3>
+          <div class="game-meta">
+            <span>分數：擊殺得分</span><span>越高越好</span><span>無難度</span><span>20 波生存</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>俯視角街機射擊</li><li>WASD 移動 + 滑鼠瞄準</li>
+          <li>敵人波次統一強化（非分類型）</li>
+          <li>無道具掉落，純技術生存</li>
+          <li>3 命，重生無敵</li><li>虛擬搖桿雙區域觸控</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Tone Drop -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🎵</span>
+        <div class="game-info">
+          <h3>音調下落 Tone Drop</h3>
+          <div class="game-meta">
+            <span>分數：正規化平均 0-100</span><span>越高越好</span><span>3 難度 (BPM)</span><span>2 模式 (30/60s)</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>6 軌道節奏遊戲 (X C V B N M)</li><li>簡單 60 / 普通 90 / 困難 120 BPM</li>
+          <li>±500ms 判定窗，100×(1-|誤差|/500)</li>
+          <li>溶米唱名法對應音效</li><li>難度分榜 + 模式分榜</li>
+          <li>暫停/繼續/全螢幕/重新開始</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Heist Rush -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🏦</span>
+        <div class="game-info">
+          <h3>搶劫速攻 Heist Rush</h3>
+          <div class="game-meta">
+            <span>分數：完成時間 (ms)</span><span>越低越好</span><span>無難度</span><span>罰時為 tie-breaker</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>5 階段劇情闖關：密碼鎖 → 剪線 → 記憶保險 → 搶金 → 逃跑</li>
+          <li>完成時間為主要排名，錯誤罰時累加為 tie-breaker</li>
+          <li>每階段獨立純邏輯 (logic.ts) + React 元件</li>
+          <li>30s 下限 / 10 分鐘上限 反作弊驗證</li>
+          <li>訪客模式 localStorage 個人最佳記錄</li>
+        </ul>
+      </div>
+    </article>
+
+    <!-- Sky Brawl -->
+    <article class="game-card fade-in">
+      <div class="game-card-header">
+        <span class="game-icon">🕊️</span>
+        <div class="game-info">
+          <h3>空戰格鬥 Sky Brawl</h3>
+          <div class="game-meta">
+            <span>分數：擊落得分 + 波次獎勵</span><span>越高越好</span><span>無難度</span><span>無限制波次</span>
+          </div>
+        </div>
+      </div>
+      <div class="game-body">
+        <ul class="game-features">
+          <li>2D 側視空戰，Canvas 60 FPS 純邏輯模擬 (mulberry32 種子隨機，可重現)</li>
+          <li>3 種敵人：無人機追擊 / 射手遠程 / 俯衝者鎖定衝刺</li>
+          <li>遠程射擊 + 近戰斬擊，斬擊可偏轉敵方子彈 (parry 反傷更高)</li>
+          <li>連殺 combo 最高 ×3 倍率，過波回復 1 HP</li>
+          <li>觸控左側虛擬搖桿 + SLASH/SHOOT 按住按鈕</li>
+        </ul>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- CORE SYSTEMS -->
+<section id="systems" class="section section-alt">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>核心系統架構</h2>
+      <p>認證、資料庫、驗證、排行榜、音效 — 五大核心系統支撐整個平台</p>
+    </div>
+
+    <div class="card-grid">
+      <article class="card fade-in">
+        <span class="card-icon">🔐</span>
+        <h3>認證系統</h3>
+        <p><strong>流程：</strong>註冊/登入 → bcrypt 驗證 → jose HS256 簽署 JWT → HttpOnly Cookie (mgp_session) → useAuth() 透過 /api/auth/me 檢測</p>
+        <p><strong>關鍵：</strong>30天過期、SameSite=Lax、生產環境 Secure、速率限制 5次/15分鐘/IP、無 localStorage</p>
+      </article>
+      <article class="card fade-in">
+        <span class="card-icon">🗄️</span>
+        <h3>資料庫 & Supabase</h3>
+        <p><strong>5 張表：</strong>players、games、game_scores、player_stats、game_sessions</p>
+        <p><strong>RLS 全開無公開策略：</strong>Publishable key 無法直接讀寫，所有寫入走 Service Role Key (Admin Client)。<code>safe_players</code> 視圖隱藏密碼雜湊</p>
+      </article>
+      <article class="card fade-in">
+        <span class="card-icon">🛡️</span>
+        <h3>分數驗證 & 反作弊</h3>
+        <p><strong>驗證鏈：</strong>JWT 驗證 → Zod Schema → 遊戲專屬 ScoreRule (上限/時間/必填) → Admin Client 寫入 → RPC 更新統計</p>
+        <p><strong>反作弊：</strong>遊戲會話 Token (5分鐘過期)、持續時間合理性檢查、伺服器端唯一計分</p>
+      </article>
+      <article class="card fade-in">
+        <span class="card-icon">🏆</span>
+        <h3>排行榜系統</h3>
+        <p><strong>4 種排名：</strong></p>
+        <ul style="margin-top:8px;font-size:0.9rem;color:var(--fg-muted);line-height:2;">
+          <li>分數主鍵：Snake/2048/打地鼠/磚塊/坦克/空戰 → DESC</li>
+          <li>距離主鍵：霓虹跑者 → DESC</li>
+          <li>時間主鍵：記憶翻牌 → ASC (完成時間) + ASC (步數)</li>
+          <li>時間主鍵：搶劫速攻 → ASC (完成時間) + ASC (罰時)</li>
+          <li>時間主鍵：反應測試/極速賽車 → ASC (毫秒)</li>
+        </ul>
+        <p><strong>去重：</strong>ROW_NUMBER() PARTITION BY player_id 取最佳單筆</p>
+      </article>
+      <article class="card fade-in">
+        <span class="card-icon">🔊</span>
+        <h3>音效系統</h3>
+        <p><strong>架構：</strong>SoundProvider Context → SoundManager 單例 → AudioContext → Master/SFX/Music Gain 節點</p>
+        <p><strong>特色：</strong>程序化合成 (零音檔)、各音效獨立 ID、空間音效 Panner、用戶互動後恢復 Context、音量持久化</p>
+      </article>
+      <article class="card fade-in">
+        <span class="card-icon">📁</span>
+        <h3>專案結構</h3>
+        <pre style="margin-top:12px;font-size:0.75rem;line-height:1.8;text-align:left;">src/
+├── app/           # Next.js 頁面與 API
+│   ├── (public)/  # 首頁、遊戲列表、排行榜、登入註冊
+│   ├── (protected)/ # 個人資料、統計
+│   ├── games/     # 12 個遊戲頁面
+│   └── api/       # REST 端點 (auth/scores/leaderboard/players)
+├── components/    # 共用 UI (導航、卡片、按鈕、音量)
+├── features/      # 每款遊戲一資料夾 (logic.ts + *-game.tsx)
+├── lib/           # 核心庫 (auth/db/sound/validation)
+├── config/games.ts # 中央遊戲註冊表 (單一真實來源)
+└── types/         # 共用型別定義</pre>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ADDING NEW GAMES -->
+<section id="adding" class="section">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>新增遊戲流程</h2>
+      <p>平台設計為高擴展性 — 新增遊戲只需修改 <strong>5 個檔案 + 1 行 SQL</strong>，無需動到認證、排行榜、分數儲存核心</p>
+    </div>
+    <div class="steps">
+      <div class="step fade-in"><div class="step-num">1</div><div class="step-content"><h3>規劃計分與排名</h3><p>決定：分數欄位含義、是否有完成時間、是否有難度、越高/越低越好、合理上下界</p></div></div>
+      <div class="step fade-in"><div class="step-num">2</div><div class="step-content"><h3>純邏輯 <code>src/features/<game>/logic.ts</code></h3><p>零 React 依賴，導出純函式：<code>createInitialState()</code>、<code>tick()</code>、<code>move()</code>、常數、型別 — 可用 <code>npm test</code> 測試</p></div></div>
+      <div class="step fade-in"><div class="step-num">3</div><div class="step-content"><h3>React 元件 <code>*-game.tsx</code></h3><p><code>'use client'</code>、匯入邏輯、處理輸入 (鍵盤/觸控)、使用 <code>useAuth()</code> + <code>useScoreSubmit()</code>、顯示階段狀態</p></div></div>
+      <div class="step fade-in"><div class="step-num">4</div><div class="step-content"><h3>頁面 <code>src/app/games/<game>/page.tsx</code></h3><p>薄包裝層，只需匯入元件與設定 Metadata</p></div></div>
+      <div class="step fade-in"><div class="step-num">5</div><div class="step-content"><h3>註冊 <code>src/config/games.ts</code></h3><p>加入 GAMES 陣列：key/name/icon/color/gradient/path/scoreLabel/scoreUnit/lowerIsBetter/hasDifficulty/hasMode/modes — 所有頁面/導航/API 皆由此讀取</p></div></div>
+      <div class="step fade-in"><div class="step-num">6</div><div class="step-content"><h3>分數規則 <code>src/lib/validation/score-rules.ts</code></h3><p>定義 <code>ScoreRule</code>：maxScore/minDurationPerPoint/requiresCompletionTime/requiresDifficulty/minCompletionTime/maxCompletionTime — 缺漏會導致 <code>SCORE_REJECTED</code></p></div></div>
+      <div class="step fade-in"><div class="step-num">7</div><div class="step-content"><h3>SQL 遷移 <code>supabase/migrations/</code></h3><p><code>INSERT INTO games (game_key, name, description, is_active, lower_is_better, has_difficulty) VALUES (...)</code> — <strong>lower_is_better / has_difficulty 必須正確</strong>，排行榜 RPC 依賴它們</p></div></div>
+      <div class="step fade-in"><div class="step-num">8</div><div class="step-content"><h3>端到端測試</h3><p><code>npm run dev</code> → 註冊/登入 → 遊玩驗證分數儲存/新紀錄 → 排行榜驗證排序 → <code>npm test</code> → <code>npm run build</code></p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- DEPLOYMENT -->
+<section id="deploy" class="section section-alt">
+  <div class="container">
+    <div class="section-header fade-in">
+      <h2>部署指南 (Vercel)</h2>
+      <p>零配置自動偵測 Next.js，環境變數在 Vercel Dashboard 設定</p>
+    </div>
+    <div class="card-grid">
+      <article class="card fade-in"><h3>1. 推送到 GitHub</h3><p>將專案推送至 GitHub 倉庫</p></article>
+      <article class="card fade-in"><h3>2. Vercel 匯入</h3><p>在 Vercel 匯入專案，自動偵測 Next.js 設定</p></article>
+      <article class="card fade-in"><h3>3. 環境變數</h3><p>在 Project → Settings → Environment Variables 加入 6 個必要變數 (見下表)</p></article>
+      <article class="card fade-in"><h3>4. 執行遷移</h3><p>在生產環境 Supabase SQL Editor 依序執行 9 個遷移檔 (0001-0009)</p></article>
+      <article class="card fade-in"><h3>5. 部署完成</h3><p>Vercel 自動建置部署，獲得生產環境網址</p></article>
+    </div>
+    <div class="table-wrap" style="margin-top: 40px;">
+      <table>
+        <thead><tr><th>變數</th><th>必要</th><th>說明</th></tr></thead>
+        <tbody>
+          <tr><td><code>SUPABASE_URL</code></td><td>是</td><td>Supabase 專案網址</td></tr>
+          <tr><td><code>SUPABASE_SERVICE_ROLE_KEY</code></td><td>是</td><td>Service Role Key (僅伺服器、繞過 RLS)</td></tr>
+          <tr><td><code>NEXT_PUBLIC_SUPABASE_URL</code></td><td>是</td><td>同 SUPABASE_URL (客戶端安全)</td></tr>
+          <tr><td><code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code></td><td>是</td><td>Publishable Key (RLS 保護資料)</td></tr>
+          <tr><td><code>SESSION_SECRET</code></td><td>是</td><td>JWT 簽名密鑰 (Base64, 32+ bytes)</td></tr>
+          <tr><td><code>NEXT_PUBLIC_APP_URL</code></td><td>是</td><td>應用網址 (如 https://your-app.vercel.app)</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <div class="container">
+    <p style="font-family:'Space Grotesk',sans-serif;font-size:1.5rem;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent-2));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;">MiniGames Platform</p>
+    <p>使用 Next.js 14 + TypeScript + Supabase + Tailwind CSS 構建</p>
+    <p style="margin-top:16px;font-size:0.875rem;">12 款遊戲 • 自定認證 • 全球排行榜 • 反作弊 • 程序化音效</p>
+    <div style="margin-top:24px;display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:center;font-size:0.875rem;">
+      <a href="https://github.com/rabbitcoin999/minigameproject" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;color:var(--fg);transition:all 0.2s;" onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0112 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/></svg>
+        GitHub 專案
+      </a>
+      <a href="https://minigameproject.vercel.app/" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:linear-gradient(135deg,var(--accent),var(--accent-2));border-radius:8px;color:#0a0f1a;font-weight:600;transition:transform 0.2s;" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        線上體驗
+      </a>
+    </div>
+    <p style="margin-top:24px;font-size:0.75rem;">專案文件：<a href="PROJECT_DOCUMENTATION.md" target="_blank">PROJECT_DOCUMENTATION.md</a> | 原始需求：<a href="PLAN.md" target="_blank">PLAN.md</a> | 快速開始：<a href="README.md" target="_blank">README.md</a></p>
+  </div>
+</footer>
+
+<script>
+  // Theme Toggle
+  const toggle = document.getElementById('themeToggle');
+  const root = document.documentElement;
+
+  function setTheme(theme) {
+    root.setAttribute('data-theme', theme);
+    toggle.textContent = theme === 'dark' ? '☀️' : '🌙';
+    localStorage.setItem('theme', theme);
+  }
+
+  // Load saved theme or system preference
+  const saved = localStorage.getItem('theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  setTheme(saved || (prefersDark ? 'dark' : 'light'));
+
+  toggle.addEventListener('click', () => {
+    const current = root.getAttribute('data-theme');
+    setTheme(current === 'dark' ? 'light' : 'dark');
+  });
+
+  // Intersection Observer for fade-in animations
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('fade-in');
+        observer.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.1, rootMargin: '0px 0px -50px 0px' });
+
+  document.querySelectorAll('.card, .game-card, .step, .tech-item, .section-header').forEach(el => {
+    observer.observe(el);
+  });
+
+  // Smooth scroll for anchor links
+  document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+    anchor.addEventListener('click', function(e) {
+      e.preventDefault();
+      const target = document.querySelector(this.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+</script>
+</body>
+</html>
