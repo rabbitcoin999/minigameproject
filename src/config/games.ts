@@ -149,6 +149,32 @@ export const GAMES: GameConfig[] = [
     hasMode: true,
     modes: ['quick', 'standard'] as const,
   },
+  {
+    key: 'heist-rush',
+    name: 'Heist Rush',
+    description: 'Story-based bank heist — complete 5 mini-game stages as fast as you can!',
+    icon: '🏦',
+    color: '#f97316',
+    gradient: 'from-orange-500 to-red-600',
+    path: '/games/heist-rush',
+    scoreLabel: 'Time',
+    scoreUnit: 's',
+    lowerIsBetter: true,
+    hasDifficulty: false,
+  },
+  {
+    key: 'sky-brawl',
+    name: 'Sky Brawl',
+    description: '2D aerial dogfight — shoot, slash and parry your way through endless waves of sky raiders!',
+    icon: '🕊️',
+    color: '#06b6d4',
+    gradient: 'from-sky-500 to-indigo-600',
+    path: '/games/sky-brawl',
+    scoreLabel: 'Score',
+    scoreUnit: 'pts',
+    lowerIsBetter: false,
+    hasDifficulty: false,
+  },
 ]
 
 export const GAME_KEYS: GameKey[] = GAMES.map((g) => g.key)

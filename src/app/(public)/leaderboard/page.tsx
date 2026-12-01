@@ -18,6 +18,7 @@ interface Entry {
 interface MyRank {
   rank: number | null
   score: number | null
+  completionTime: number | null
   totalPlayers: number
 }
 
@@ -57,6 +58,17 @@ export default function LeaderboardPage() {
   }, [selectedGame]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
+    // Difficulty-split games (memory, tone-drop) reject requests without a difficulty
+    // (400 DIFFICULTY_REQUIRED). When switching to one of them, this effect fires once
+    // before the reset effect below has applied its default difficulty; skip that pass
+    // and let the difficulty update re-trigger the load.
+    if (game.hasDifficulty && !difficulty) {
+      setLoading(true)
+      setEntries([])
+      setHasMore(false)
+      setMyRank(null)
+      return
+    }
     setLoading(true)
     try {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
@@ -83,6 +95,7 @@ export default function LeaderboardPage() {
           setMyRank({
             rank: meJson.data.rank,
             score: meJson.data.score,
+            completionTime: meJson.data.completionTime ?? null,
             totalPlayers: meJson.data.totalPlayers,
           })
         } else {
@@ -101,7 +114,7 @@ export default function LeaderboardPage() {
   }, [load])
 
   const formatScore = (entry: Entry): string => {
-    if (game.key === 'memory' && entry.completionTime !== null) {
+    if ((game.key === 'memory' || game.key === 'heist-rush') && entry.completionTime !== null) {
       return `${(entry.completionTime / 1000).toFixed(2)}s`
     }
     if (game.key === 'reaction') {
@@ -190,7 +203,7 @@ export default function LeaderboardPage() {
                 rank: myRank.rank,
                 playerId: player.playerId,
                 score: myRank.score ?? 0,
-                completionTime: null,
+                completionTime: myRank.completionTime,
                 difficulty: null,
                 achievedAt: '',
               })}

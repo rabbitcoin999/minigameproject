@@ -168,11 +168,15 @@ export async function getPersonalBests(playerId: string): Promise<PersonalBestRo
   for (const row of rows) {
     const key = `${row.games.game_key}:${row.difficulty ?? 'default'}`
     const current = bests.get(key)
-    // For "lower is better" games, best = lowest score
-    // For "highest is best" games, best = highest score
+
+    // For time-primary games (memory, heist-rush), rank by completion_time (lower is better)
+    // For other games, rank by score based on lower_is_better
+    const isTimePrimary = row.games.game_key === 'memory' || row.games.game_key === 'heist-rush'
     const isBetter =
       !current ||
-      (row.games.lower_is_better
+      (isTimePrimary
+        ? (row.completion_time !== null && (current.completionTime === null || row.completion_time < current.completionTime))
+        : row.games.lower_is_better
         ? row.score < current.score
         : row.score > current.score)
 

@@ -38,8 +38,8 @@ export default function HomePage() {
           const map: Record<string, string> = {}
           for (const pb of json.data.personalBests) {
             map[pb.gameKey] =
-              pb.gameKey === 'memory'
-                ? `${(pb.completionTime / 1000).toFixed(1)}s (${pb.difficulty})`
+              pb.gameKey === 'memory' || pb.gameKey === 'heist-rush'
+                ? `${(pb.completionTime / 1000).toFixed(1)}s${pb.difficulty ? ` (${pb.difficulty})` : ''}`
                 : pb.gameKey === 'reaction'
                   ? `${pb.score} ms`
                   : pb.gameKey === 'runner'

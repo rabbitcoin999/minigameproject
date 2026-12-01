@@ -64,7 +64,7 @@ function ProfileContent() {
   }, [player])
 
   const formatBest = (pb: PersonalBestView): string => {
-    if (pb.gameKey === 'memory') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
+    if (pb.gameKey === 'memory' || pb.gameKey === 'heist-rush') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
     if (pb.gameKey === 'reaction') return `${pb.score} ms`
     if (pb.gameKey === 'runner') return `${pb.score} m`
     if (pb.gameKey === 'racing') return formatLapTime(pb.score)
@@ -72,7 +72,7 @@ function ProfileContent() {
   }
 
   const formatHistory = (s: HistoryScore): string => {
-    if (s.game.gameKey === 'memory')
+    if (s.game.gameKey === 'memory' || s.game.gameKey === 'heist-rush')
       return `${((s.completionTime ?? 0) / 1000).toFixed(2)}s`
     if (s.game.gameKey === 'reaction') return `${s.score} ms`
     if (s.game.gameKey === 'runner') return `${s.score} m`
