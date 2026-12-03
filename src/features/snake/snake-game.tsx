@@ -78,6 +78,45 @@ export function SnakeGame() {
     return () => window.removeEventListener('keydown', handleKey)
   }, [])
 
+  // Touch swipe controls on game board
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null)
+
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (phase !== 'running') return
+    const touch = e.touches[0]
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY }
+  }, [phase])
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent) => {
+      if (phase !== 'running' || !touchStartRef.current) return
+      const touch = e.changedTouches[0]
+      const dx = touch.clientX - touchStartRef.current.x
+      const dy = touch.clientY - touchStartRef.current.y
+      const absDx = Math.abs(dx)
+      const absDy = Math.abs(dy)
+      const threshold = 24
+
+      if (Math.max(absDx, absDy) < threshold) return // too short
+
+      if (absDx > absDy) {
+        // Horizontal swipe
+        pendingDirRef.current = nextDirection(
+          directionRef.current,
+          dx > 0 ? 'right' : 'left'
+        )
+      } else {
+        // Vertical swipe
+        pendingDirRef.current = nextDirection(
+          directionRef.current,
+          dy > 0 ? 'down' : 'up'
+        )
+      }
+      touchStartRef.current = null
+    },
+    [phase]
+  )
+
   // Game loop
   useEffect(() => {
     if (phase !== 'running') return
@@ -178,7 +217,11 @@ export function SnakeGame() {
       </div>
 
       {/* Board */}
-      <div className="relative mt-4 aspect-square w-full overflow-hidden rounded-xl border border-dark-700 bg-dark-950">
+      <div
+        className="relative mt-4 aspect-square w-full overflow-hidden rounded-xl border border-dark-700 bg-dark-950 touch-none select-none"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+      >
         {/* Grid dots */}
         <div
           className="absolute inset-0 opacity-20"
@@ -223,7 +266,7 @@ export function SnakeGame() {
               <>
                 <p className="text-xl font-bold text-white">Ready to play?</p>
                 <p className="mt-2 text-sm text-dark-400">
-                  Arrow keys or WASD to move · Space to pause
+                  Arrow keys / WASD or swipe to move · Space to pause
                 </p>
                 <Button onClick={startGame} size="lg" className="mt-5">
                   Start Game
@@ -306,8 +349,12 @@ export function SnakeGame() {
 function TouchButton({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <button
-      className="flex h-14 items-center justify-center rounded-lg border border-dark-700 bg-dark-800 text-xl text-white active:bg-dark-700"
-      onClick={onPress}
+      className="flex h-14 items-center justify-center rounded-lg border border-dark-700 bg-dark-800 text-xl text-white active:bg-dark-700 touch-none"
+      onTouchStart={(e) => {
+        e.preventDefault()
+        onPress()
+      }}
+      onClick={onPress} // fallback for non-touch
       aria-label={`Move ${label}`}
     >
       {label}
