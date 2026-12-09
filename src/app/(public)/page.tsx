@@ -5,29 +5,13 @@ import { useEffect, useState } from 'react'
 import { GAMES } from '@/config/games'
 import { useAuth } from '@/features/auth/use-auth'
 import { GameCard } from '@/components/games/game-card'
+import { DailyGoalsCard } from '@/components/goals/daily-goals-card'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { formatLapTime } from '@/features/racing/format'
 
-interface LeaderboardRow {
-  rank: number
-  playerId: string
-  score: number
-}
-
 export default function HomePage() {
   const { player } = useAuth()
-  const [topPlayers, setTopPlayers] = useState<LeaderboardRow[]>([])
   const [personalBests, setPersonalBests] = useState<Record<string, string>>({})
-
-  useEffect(() => {
-    // Load snake leaderboard for "Top Players" section
-    fetch('/api/leaderboard/snake?page=1&pageSize=5')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json) => {
-        if (json?.data?.entries) setTopPlayers(json.data.entries)
-      })
-      .catch(() => {})
-  }, [])
 
   useEffect(() => {
     if (!player) return
@@ -102,52 +86,7 @@ export default function HomePage() {
       </section>
 
       <div className="mt-14 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Top players */}
-        <Card>
-          <CardHeader
-            title="🏆 Top Players"
-            subtitle="Current leaders in Snake"
-            action={
-              <Link href="/leaderboard" className="text-sm text-primary-400 hover:text-primary-300">
-                All boards →
-              </Link>
-            }
-          />
-          <CardBody>
-            {topPlayers.length === 0 ? (
-              <p className="py-6 text-center text-sm text-dark-500">
-                No scores yet. Be the first on the board!
-              </p>
-            ) : (
-              <ol className="space-y-2">
-                {topPlayers.map((row) => (
-                  <li
-                    key={row.rank}
-                    className="flex items-center justify-between rounded-lg bg-dark-800/60 px-4 py-2.5"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                          row.rank === 1
-                            ? 'bg-yellow-500/20 text-yellow-400'
-                            : row.rank === 2
-                              ? 'bg-gray-400/20 text-gray-300'
-                              : row.rank === 3
-                                ? 'bg-amber-600/20 text-amber-500'
-                                : 'bg-dark-700 text-dark-300'
-                        }`}
-                      >
-                        {row.rank}
-                      </span>
-                      <span className="font-medium text-white">{row.playerId}</span>
-                    </div>
-                    <span className="font-mono text-sm text-primary-400">{row.score} pts</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </CardBody>
-        </Card>
+        <DailyGoalsCard isLoggedIn={!!player} />
 
         {/* Personal bests / call to action */}
         <Card>

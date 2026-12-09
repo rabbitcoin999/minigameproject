@@ -44,3 +44,14 @@ export interface LeaderboardEntryView {
   achievedAt: string
 }
 
+export interface DailyGoalView {
+  goalId: string
+  gameKey: GameKey
+  gameName: string
+  gameIcon: string
+  metricType: 'score' | 'completion_time'
+  targetScore: number
+  completed: boolean
+  lowerIsBetter: boolean
+}
+

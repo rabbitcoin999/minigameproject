@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { AuthGuard } from '@/components/profile/auth-guard'
 import { useAuth } from '@/features/auth/use-auth'
+import { DailyGoalsCard } from '@/components/goals/daily-goals-card'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { GAMES } from '@/config/games'
 import type { PersonalBestView } from '@/types/api'
@@ -86,6 +87,10 @@ function StatisticsContent() {
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <h1 className="text-3xl font-bold text-white">Statistics</h1>
       <p className="mt-2 text-dark-400">Your performance across all games.</p>
+
+      <div className="mt-8">
+        <DailyGoalsCard isLoggedIn={true} />
+      </div>
 
       {/* Summary tiles */}
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">

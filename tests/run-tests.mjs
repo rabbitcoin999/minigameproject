@@ -1862,6 +1862,30 @@ test('leaderboard: skips the request for difficulty-split games until a difficul
 })
 
 // ----------
+test('daily goals: score comparisons match goal direction', () => {
+  const source = readFileSync(resolve('src/lib/database/goals.ts'), 'utf-8')
+  const check = source.slice(
+    source.indexOf('export async function checkDailyGoals'),
+    source.indexOf("const { data, error } = await query.select('id')"),
+  )
+  assert.ok(check.length > 0, 'checkDailyGoals function not found')
+  assert.match(
+    check,
+    /lowerIsBetter\s*\?\s*query\.gte\('target_score', score\)\s*:\s*query\.lte\('target_score', score\)/,
+    'lower-is-better goals must complete when score <= target',
+  )
+  assert.match(
+    check,
+    /query\.lte\('target_score', completionTime\)/,
+    'completion-time goals must complete when time <= target',
+  )
+  assert.doesNotMatch(
+    check,
+    /lowerIsBetter\s*\?\s*query\.lte\('target_score', score\)/,
+    'lower-is-better score goals must not use the inverted condition',
+  )
+})
+
 let passed = 0
 let failed = 0
 for (const { name, fn } of tests) {

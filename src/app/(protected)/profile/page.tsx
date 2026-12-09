@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { AuthGuard } from '@/components/profile/auth-guard'
 import { useAuth } from '@/features/auth/use-auth'
+import { DailyGoalsCard } from '@/components/goals/daily-goals-card'
 import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import { GAMES, getGameConfig } from '@/config/games'
 import type { PersonalBestView } from '@/types/api'
@@ -104,6 +105,10 @@ function ProfileContent() {
           <div className="text-3xl font-bold text-primary-400">{totalPlayed}</div>
           <div className="text-xs uppercase tracking-wider text-dark-400">Games Played</div>
         </div>
+      </div>
+
+      <div className="mt-8">
+        <DailyGoalsCard isLoggedIn={true} />
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">

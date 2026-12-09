@@ -4,6 +4,7 @@ import { scoreSubmissionSchema } from '@/lib/validation/schema'
 import { validateScoreRules } from '@/lib/validation/score-rules'
 import { getGameByKey } from '@/lib/database/queries'
 import { submitScore } from '@/lib/database/scores'
+import { checkDailyGoals } from '@/lib/database/goals'
 import { rateLimit, getClientIp } from '@/lib/auth/rate-limit'
 
 import {
@@ -85,6 +86,12 @@ export async function POST(request: NextRequest) {
       playDurationMs: durationMs ?? null,
       sessionToken: sessionToken ?? null,
     })
+
+    try {
+      await checkDailyGoals(session.playerId, gameKey, score, completionTime ?? null)
+    } catch (goalError) {
+      console.warn(`Daily goal check failed after score submission:`, goalError)
+    }
 
     return apiSuccess(
       {
