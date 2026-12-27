@@ -16,6 +16,8 @@ import {
   formatScore,
   formatWave,
   formatLives,
+} from './logic'
+import {
   vecAdd,
   vecSub,
   vecMul,
@@ -25,7 +27,7 @@ import {
   angleToVec,
   vecToAngle,
   createZeroVec,
-} from './logic'
+} from './types'
 import type { GameState, PlayerInput } from './types'
 
 describe('Vector Math', () => {

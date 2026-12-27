@@ -65,6 +65,12 @@ function ProfileContent() {
   }, [player])
 
   const formatBest = (pb: PersonalBestView): string => {
+    // Dual-metric games: show score with finish time when available
+    if (pb.gameKey === 'stunt-plane') {
+      const time =
+        pb.completionTime !== null ? ` · ${(pb.completionTime / 1000).toFixed(1)}s` : ''
+      return `${pb.score} pts${time}`
+    }
     if (pb.gameKey === 'memory' || pb.gameKey === 'heist-rush') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
     if (pb.gameKey === 'reaction') return `${pb.score} ms`
     if (pb.gameKey === 'runner') return `${pb.score} m`
@@ -73,6 +79,10 @@ function ProfileContent() {
   }
 
   const formatHistory = (s: HistoryScore): string => {
+    if (s.game.gameKey === 'stunt-plane') {
+      const time = s.completionTime !== null ? ` · ${(s.completionTime / 1000).toFixed(1)}s` : ''
+      return `${s.score} pts${time}`
+    }
     if (s.game.gameKey === 'memory' || s.game.gameKey === 'heist-rush')
       return `${((s.completionTime ?? 0) / 1000).toFixed(2)}s`
     if (s.game.gameKey === 'reaction') return `${s.score} ms`

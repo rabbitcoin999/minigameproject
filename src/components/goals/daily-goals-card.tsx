@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { Card, CardBody, CardHeader } from '@/components/ui/card'
+import { Card, CardHeader, CardBody } from '@/components/ui/card'
 import type { DailyGoalView } from '@/types/api'
 
 function formatTarget(goal: DailyGoalView): string {
@@ -11,6 +11,7 @@ function formatTarget(goal: DailyGoalView): string {
   }
   if (goal.gameKey === 'reaction') return `${goal.targetScore} ms`
   if (goal.gameKey === 'runner') return `${goal.targetScore} m`
+  if (goal.gameKey === 'chase-thief') return `${goal.targetScore} catches`
   return `${goal.targetScore} pts`
 }
 
@@ -18,6 +19,7 @@ function goalLabel(goal: DailyGoalView): string {
   if (goal.metricType === 'completion_time') {
     return `Finish in ${formatTarget(goal)} or less`
   }
+  if (goal.gameKey === 'chase-thief') return `Catch the thief ${goal.targetScore} times`
   if (goal.lowerIsBetter) return `Score under ${formatTarget(goal)}`
   return `Score ${formatTarget(goal)} or more`
 }

@@ -10,16 +10,17 @@ import {
   createLevelBricks,
   circleRectCollision,
   rectFromPos,
+} from './physics'
+import {
   GAME_WIDTH,
   GAME_HEIGHT,
   BALL_RADIUS,
   INITIAL_PADDLE_WIDTH,
   INITIAL_LIVES,
-  BRICK_CONFIGS,
   LEVEL_CONFIGS,
-} from './physics'
-
+} from './constants'
 import type { BrickBlastState, BrickType, Vector2 } from './types'
+import { BRICK_CONFIGS } from './types'
 
 console.log('Running Brick Blast tests...')
 

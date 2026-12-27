@@ -14,6 +14,8 @@ export interface GameConfig {
   hasDifficulty: boolean
   hasMode?: boolean
   modes?: readonly string[]
+  /** Game records both score and completion time — leaderboard can rank by either */
+  hasTimeRanking?: boolean
 }
 
 export const GAMES: GameConfig[] = [
@@ -174,6 +176,46 @@ export const GAMES: GameConfig[] = [
     scoreUnit: 'pts',
     lowerIsBetter: false,
     hasDifficulty: false,
+  },
+  {
+    key: 'chase-thief',
+    name: 'Chase Thief',
+    description: 'You are the cop — chase the fleeing thief through the obstacles and catch them as many times as you can in 60 seconds!',
+    icon: '🚔',
+    color: '#3b82f6',
+    gradient: 'from-blue-500 to-indigo-600',
+    path: '/games/chase-thief',
+    scoreLabel: 'Catches',
+    scoreUnit: 'pts',
+    lowerIsBetter: false,
+    hasDifficulty: false,
+  },
+  {
+    key: 'emergency-landing',
+    name: 'Emergency Landing',
+    description: 'Fly the final approach through gusting crosswinds and touch down on the runway centerline — one landing is all you get!',
+    icon: '✈️',
+    color: '#38bdf8',
+    gradient: 'from-sky-400 to-blue-600',
+    path: '/games/emergency-landing',
+    scoreLabel: 'Landing',
+    scoreUnit: 'pts',
+    lowerIsBetter: false,
+    hasDifficulty: false,
+  },
+  {
+    key: 'stunt-plane',
+    name: 'Stunt Plane Challenge',
+    description: 'Fly through rings, perform barrel rolls, loops and dives — rack up combo points in this 3D stunt flying challenge!',
+    icon: '🛩️',
+    color: '#f97316',
+    gradient: 'from-orange-500 to-amber-600',
+    path: '/games/stunt-plane',
+    scoreLabel: 'Score',
+    scoreUnit: 'pts',
+    lowerIsBetter: false,
+    hasDifficulty: false,
+    hasTimeRanking: true,
   },
 ]
 

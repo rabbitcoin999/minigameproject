@@ -22,6 +22,9 @@ export type SoundId =
   | 'toneDropStart'
   | 'toneDropPause'
   | 'toneDropGameOver'
+  | 'engineFire'
+  | 'touchdown'
+  | 'crashExplosion'
 
 export interface SoundConfig {
   /** Base frequency in Hz */

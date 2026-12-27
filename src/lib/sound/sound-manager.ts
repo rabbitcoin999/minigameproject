@@ -48,6 +48,16 @@ const DEFAULT_CONFIGS: Record<SoundId, SoundConfig> = {
     frequency: 440, type: 'sawtooth', duration: 1.0, gain: 0.25, attack: 0.01, release: 0.6, sweepTo: 110,
     harmony: { frequency: 220, type: 'triangle', gain: 0.12 },
   },
+  // Emergency landing new effects
+  engineFire: {
+    frequency: 220, type: 'square', duration: 0.4, gain: 0.15, attack: 0.005, release: 0.25,
+  },
+  touchdown: {
+    frequency: 180, type: 'sine', duration: 0.15, gain: 0.2, attack: 0.001, release: 0.05,
+  },
+  crashExplosion: {
+    frequency: 110, type: 'sawtooth', duration: 0.8, gain: 0.3, attack: 0.01, release: 0.5, sweepTo: 220,
+  },
 }
 
 export class SoundManager {

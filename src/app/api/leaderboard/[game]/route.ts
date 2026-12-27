@@ -25,6 +25,7 @@ export async function GET(
     const { searchParams } = new URL(request.url)
     const difficulty = searchParams.get('difficulty')
     const mode = searchParams.get('mode')
+    const rankBy = searchParams.get('rankBy') === 'time' ? 'time' : 'score'
     const page = Math.max(1, parseInt(searchParams.get('page') ?? '1', 10) || 1)
     const pageSize = Math.min(100, Math.max(10, parseInt(searchParams.get('pageSize') ?? '25', 10) || 25))
 
@@ -58,6 +59,7 @@ export async function GET(
       p_mode: mode ?? null,
       p_limit: pageSize,
       p_offset: offset,
+      p_rank_by: rankBy,
     })
 
     if (error) {
@@ -87,6 +89,7 @@ export async function GET(
       game: gameKey,
       difficulty: difficulty ?? null,
       mode: mode ?? null,
+      rankBy,
       page,
       pageSize,
       entries,

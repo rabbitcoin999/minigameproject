@@ -27,6 +27,7 @@ export async function GET(
     const { searchParams } = new URL(request.url)
     const difficulty = searchParams.get('difficulty')
     const mode = searchParams.get('mode')
+    const rankBy = searchParams.get('rankBy') === 'time' ? 'time' : 'score'
 
     if (difficulty && !isValidDifficulty(difficulty)) {
       return apiError('Invalid difficulty.', 400, 'INVALID_DIFFICULTY')
@@ -54,6 +55,7 @@ export async function GET(
       p_player_handle: session.playerHandle,
       p_difficulty: difficulty ?? null,
       p_mode: mode ?? null,
+      p_rank_by: rankBy,
     })
 
     if (error) {
@@ -76,6 +78,7 @@ export async function GET(
       game: gameKey,
       difficulty: difficulty ?? null,
       mode: mode ?? null,
+      rankBy,
       rank: row?.rank ?? null,
       score: row?.score ?? null,
       completionTime: row?.completion_time ?? null,

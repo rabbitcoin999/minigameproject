@@ -36,6 +36,12 @@ function formatPlayTime(ms: number): string {
 }
 
 function formatBest(pb: PersonalBestView): string {
+  // Dual-metric games: show score with finish time when available
+  if (pb.gameKey === 'stunt-plane') {
+    const time =
+      pb.completionTime !== null ? ` · ${(pb.completionTime / 1000).toFixed(1)}s` : ''
+    return `${pb.score} pts${time}`
+  }
   if (pb.gameKey === 'memory' || pb.gameKey === 'heist-rush') return `${((pb.completionTime ?? 0) / 1000).toFixed(2)}s`
   if (pb.gameKey === 'reaction') return `${pb.score} ms`
   if (pb.gameKey === 'runner') return `${pb.score} m`
@@ -48,6 +54,10 @@ function formatRecent(s: {
   completion_time: number | null
   games: { game_key: GameKey }
 }): string {
+  if (s.games.game_key === 'stunt-plane') {
+    const time = s.completion_time !== null ? ` · ${(s.completion_time / 1000).toFixed(1)}s` : ''
+    return `${s.score} pts${time}`
+  }
   if (s.games.game_key === 'memory' || s.games.game_key === 'heist-rush') return `${((s.completion_time ?? 0) / 1000).toFixed(2)}s`
   if (s.games.game_key === 'reaction') return `${s.score} ms`
   if (s.games.game_key === 'runner') return `${s.score} m`

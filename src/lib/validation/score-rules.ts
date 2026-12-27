@@ -103,6 +103,25 @@ export const SCORE_RULES: Record<GameKey, ScoreRule> = {
     minDurationPerPoint: 5,
     description: 'Sky Brawl: score from downing enemy flyers (combo up to x3) plus wave-clear bonuses.',
   },
+  'chase-thief': {
+    maxScore: 200, // 60s game; the player moves a cell every 140ms, so a catch every ~0.5-1s is realistic
+    minDurationPerPoint: 250,
+    description: 'Chase Thief: score from catching the thief in 60 seconds.',
+  },
+  'emergency-landing': {
+    maxScore: 100, // 70 centerline accuracy + 30 flare bonus; crash = 0
+    // One landing per run. The approach from 100 m at ~5.5 m/s descent takes ~18 s minimum,
+    // so 100 points in under ~18 s is impossible (180 ms/point; validation adds 3x tolerance).
+    minDurationPerPoint: 180,
+    description: 'Emergency Landing: one landing — centerline accuracy (max 70) plus flare bonus (max 30).',
+  },
+  'stunt-plane': {
+    maxScore: 100_000, // High combo runs with all gates + stunts could reach ~50k realistically
+    // 90s game with ~25 gates and stunts. A clean run with max combos might hit ~20k,
+    // so ~4-5 ms/point is a generous floor (validation adds 3x tolerance).
+    minDurationPerPoint: 4,
+    description: 'Stunt Plane: gate passes plus barrel roll/loop/dive combo bonuses in a timed 90s course.',
+  },
 }
 
 export interface ScoreValidationInput {

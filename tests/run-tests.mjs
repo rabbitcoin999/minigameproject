@@ -1829,6 +1829,604 @@ test('sky-brawl: score rules accept plausible runs and reject impossible ones', 
   assert.equal(validateScoreRules({ ...base, score: 100, difficulty: 'easy', playDurationMs: 30000 }).valid, false)
 })
 
+// ---------- Chase Thief ----------
+import {
+  createInitialState as chaseInit,
+  startGame as chaseStart,
+  setDirection as chaseSetDir,
+  tick as chaseTick,
+  stepThief as chaseStepThief,
+  isBlocked as chaseIsBlocked,
+  manhattan as chaseManhattan,
+  thiefMoveMsFor as chaseThiefMoveMs,
+  OBSTACLES as CHASE_OBSTACLES,
+  GRID_COLS as CHASE_COLS,
+  GAME_DURATION_MS as CHASE_DURATION,
+  RESPAWN_MIN_DISTANCE as CHASE_RESPAWN_DIST,
+  PLAYER_START as CHASE_PLAYER_START,
+  THIEF_START as CHASE_THIEF_START,
+} from '../src/features/chase-thief/logic.ts'
+
+import {
+  createInitialState as elInit,
+  startGame as elStart,
+  setInput as elSetInput,
+  tick as elTick,
+  judgeLanding as elJudge,
+  ratingFor as elRating,
+  crashReason as elCrashReason,
+  RUNWAY_START_M,
+  RUNWAY_END_M,
+  RUNWAY_HALF_WIDTH_M,
+  SOFT_LANDING_MPS,
+  HARD_LANDING_MPS,
+  ENGINE_FIRE_AT_MS,
+} from '../src/features/emergency-landing/logic.ts'
+
+test('chase-thief: initial state places cop and thief on free cells', () => {
+  const s = chaseInit()
+  assert.equal(s.phase, 'idle')
+  assert.equal(s.score, 0)
+  assert.equal(chaseIsBlocked(CHASE_PLAYER_START), false)
+  assert.equal(chaseIsBlocked(CHASE_THIEF_START), false)
+  assert.deepEqual(s.player, CHASE_PLAYER_START)
+  assert.deepEqual(s.thief, CHASE_THIEF_START)
+})
+
+test('chase-thief: obstacle layout parses and blocks known cells', () => {
+  // 4 per bordered row (rows 1,2,7,8) + 2 per center row (rows 4,5) = 20
+  assert.equal(CHASE_OBSTACLES.length, 20)
+  assert.equal(chaseIsBlocked({ x: 1, y: 8 }), true)
+  assert.equal(chaseIsBlocked({ x: 5, y: 4 }), true)
+  assert.equal(chaseIsBlocked({ x: 3, y: 3 }), false)
+  assert.equal(chaseIsBlocked({ x: -1, y: 0 }), true)
+  assert.equal(chaseIsBlocked({ x: CHASE_COLS, y: 0 }), true)
+})
+
+test('chase-thief: player moves up while direction held, cell by cell', () => {
+  let s = chaseSetDir(chaseStart(), 'up')
+  assert.equal(s.direction, 'up')
+  s = chaseTick(s, 300, () => 0)
+  assert.equal(s.elapsedMs, 300)
+  // 300ms at 140ms per step = 2 cells up from (0,8)
+  assert.deepEqual(s.player, { x: 0, y: 6 })
+  // The thief has not moved yet (first step at 520ms)
+  assert.deepEqual(s.thief, CHASE_THIEF_START)
+})
+
+test('chase-thief: player is stopped by obstacles and walls', () => {
+  // From (0,8) the right neighbor (1,8) is an obstacle
+  const s = chaseSetDir(chaseStart(), 'right')
+  const moved = chaseTick(s, 1000, () => 0)
+  assert.deepEqual(moved.player, { x: 0, y: 8 })
+  // Held 'down' at the bottom edge never moves either
+  const s2 = chaseSetDir(chaseStart(), 'down')
+  const moved2 = chaseTick(s2, 1000, () => 0)
+  assert.deepEqual(moved2.player, { x: 0, y: 8 })
+})
+
+test('chase-thief: thief flees the player when the flee roll succeeds', () => {
+  const s = { ...chaseStart(), player: { x: 5, y: 3 }, thief: { x: 5, y: 2 } }
+  const next = chaseStepThief(s, () => 0)
+  // Flee picks the first free neighbor with max distance from the player:
+  // up (5,1) has distance 2 and comes before the other distance-2 options
+  assert.deepEqual(next.thief, { x: 5, y: 1 })
+})
+
+test('chase-thief: thief random-walks when the flee roll fails', () => {
+  const s = { ...chaseStart(), player: { x: 11, y: 8 }, thief: { x: 0, y: 0 } }
+  const next = chaseStepThief(s, () => 0.99)
+  // Free neighbors of (0,0) in order: down (0,1), right (1,0). floor(0.99*2)=1 → (1,0)
+  assert.deepEqual(next.thief, { x: 1, y: 0 })
+})
+
+test('chase-thief: stepping onto the thief scores and respawns it far away', () => {
+  let s = { ...chaseStart(), player: { x: 3, y: 8 }, thief: { x: 4, y: 8 } }
+  s = chaseSetDir(s, 'right')
+  s = chaseTick(s, 200, () => 0)
+  assert.equal(s.score, 1)
+  assert.equal(s.justCaught, true)
+  assert.notDeepEqual(s.thief, { x: 4, y: 8 })
+  assert.ok(chaseManhattan(s.thief, s.player) >= CHASE_RESPAWN_DIST)
+})
+
+test('chase-thief: the game ends after 60 seconds and tick becomes a no-op', () => {
+  const s = chaseStart()
+  const ended = chaseTick(s, CHASE_DURATION, () => 0)
+  assert.equal(ended.phase, 'over')
+  assert.equal(ended.elapsedMs, CHASE_DURATION)
+  assert.equal(chaseTick(ended, 100, () => 0), ended)
+})
+
+test('chase-thief: tick does not mutate its input state', () => {
+  const s = chaseSetDir({ ...chaseStart(), player: { x: 3, y: 8 }, thief: { x: 6, y: 0 } }, 'right')
+  const before = JSON.stringify(s)
+  chaseTick(s, 200, () => 0)
+  assert.equal(JSON.stringify(s), before)
+})
+
+test('chase-thief: thief speeds up as the score climbs', () => {
+  assert.equal(chaseThiefMoveMs(0), 520)
+  assert.equal(chaseThiefMoveMs(26), 260) // 520 - 26*10, exactly at the floor
+  assert.equal(chaseThiefMoveMs(100), 260)
+  assert.ok(chaseThiefMoveMs(0) > chaseThiefMoveMs(10))
+})
+
+test('chase-thief: score rules accept plausible catches and reject impossible ones', () => {
+  const base = { gameKey: 'chase-thief', completionTime: null, difficulty: null }
+  assert.equal(validateScoreRules({ ...base, score: 40, playDurationMs: 60000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, playDurationMs: 60000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 500, playDurationMs: 60000 }).valid, false) // over max
+  assert.equal(
+    validateScoreRules({ ...base, score: 40, playDurationMs: 60000, difficulty: 'easy' }).valid,
+    false
+  )
+})
+
+// ---------- Emergency Landing ----------
+const EL_STABLE_RNG = () => 0.5 // no start offset, zero wind, deterministic gusts
+
+test('emergency-landing: initial state is idle and tick is a no-op until started', () => {
+  const s = elInit(EL_STABLE_RNG)
+  assert.equal(s.phase, 'idle')
+  assert.equal(s.y, 100)
+  assert.equal(s.z, 0)
+  assert.equal(elTick(s, 500, EL_STABLE_RNG), s) // same reference = untouched
+})
+
+test('emergency-landing: flying descends and advances, neutral pitch is a smooth approach', () => {
+  let s = elStart(EL_STABLE_RNG)
+  assert.equal(s.phase, 'flying')
+  const after = elTick(s, 1000, EL_STABLE_RNG)
+  assert.equal(after.y, 100 - 5.5)
+  assert.equal(after.z, 55)
+  assert.equal(after.x, 0) // stable rng = no wind, no offset
+})
+
+test('emergency-landing: pitch input changes the descent rate', () => {
+  let s = elStart(EL_STABLE_RNG)
+  s = elSetInput(s, 'up', true)
+  let after = elTick(s, 1000, EL_STABLE_RNG)
+  assert.equal(after.vspeed, -2) // -5.5 + 3.5 flare/climb
+  s = elSetInput(after, 'up', false)
+  s = elSetInput(s, 'down', true)
+  after = elTick(s, 1000, EL_STABLE_RNG)
+  assert.equal(after.vspeed, -9) // -5.5 - 3.5 dive
+})
+
+test('emergency-landing: steering moves the plane laterally against the wind', () => {
+  let s = elStart(EL_STABLE_RNG)
+  s = elSetInput(s, 'right', true)
+  // Wind is 0 with the stable rng; roll eases in over the first ticks.
+  let after = s
+  for (let i = 0; i < 60; i++) after = elTick(after, 100, EL_STABLE_RNG)
+  assert.ok(after.x > 0, `expected drift right, got ${after.x}`)
+  const left = elStart(EL_STABLE_RNG)
+  let leftState = elSetInput(left, 'left', true)
+  for (let i = 0; i < 60; i++) leftState = elTick(leftState, 100, EL_STABLE_RNG)
+  assert.ok(leftState.x < 0, `expected drift left, got ${leftState.x}`)
+})
+
+test('emergency-landing: neutral full approach lands on the runway and taxis', () => {
+  let s = elStart(EL_STABLE_RNG)
+  // 100 m at 5.5 m/s = ~18.2 s; 900 m at 55 m/s = ~16.4 s → touchdown inside the runway.
+  let guard = 0
+  while (s.phase === 'flying' && guard++ < 400) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'taxiing')
+  assert.equal(s.outcome, 'landed')
+  assert.equal(s.touchdownOffset, 0)
+  assert.ok(s.z >= RUNWAY_START_M && s.z <= RUNWAY_END_M, `touchdown at z=${s.z}`)
+  assert.ok(s.score > 0, `expected positive score, got ${s.score}`)
+  // Roll out: 55 m/s decaying at 5 m/s² → ~11 s to a stop, then phase over.
+  guard = 0
+  while (s.phase === 'taxiing' && guard++ < 400) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'over')
+  assert.equal(s.speed, 0)
+  assert.ok(s.z < RUNWAY_END_M, 'plane must stop before the runway end')
+})
+
+test('emergency-landing: touchdown short of the threshold is a crash', () => {
+  const judged = elJudge(0, SOFT_LANDING_MPS, RUNWAY_START_M - 10)
+  assert.equal(judged.landed, false)
+  assert.equal(judged.crashKind, 'short')
+  assert.equal(judged.score, 0)
+})
+
+test('emergency-landing: touchdown off the side is a crash', () => {
+  const judged = elJudge(RUNWAY_HALF_WIDTH_M + 0.5, SOFT_LANDING_MPS, RUNWAY_START_M + 100)
+  assert.equal(judged.landed, false)
+  assert.equal(judged.crashKind, 'side')
+})
+
+test('emergency-landing: a hard slam collapses the gear', () => {
+  const judged = elJudge(0, HARD_LANDING_MPS - 0.1, RUNWAY_START_M + 100)
+  assert.equal(judged.landed, false)
+  assert.equal(judged.crashKind, 'hard')
+})
+
+test('emergency-landing: score falls off from center to edge and flare bonus rewards softness', () => {
+  const soft = elJudge(0, SOFT_LANDING_MPS, RUNWAY_START_M + 100)
+  assert.equal(soft.centerScore, 70)
+  assert.equal(soft.flareBonus, 30)
+  assert.equal(soft.score, 100)
+  const edge = elJudge(RUNWAY_HALF_WIDTH_M - 1, SOFT_LANDING_MPS, RUNWAY_START_M + 100)
+  assert.ok(edge.score < soft.score)
+  assert.ok(edge.score >= 0)
+  const firm = elJudge(0, HARD_LANDING_MPS, RUNWAY_START_M + 100)
+  assert.equal(firm.landed, true) // exactly at the limit still lands
+  assert.equal(firm.flareBonus, 0)
+  assert.equal(firm.score, 70)
+  // Monotonic: softer touchdown → higher score for the same offset
+  const mid = elJudge(0, (SOFT_LANDING_MPS + HARD_LANDING_MPS) / 2, RUNWAY_START_M + 100)
+  assert.ok(mid.score > firm.score && mid.score < soft.score)
+})
+
+test('emergency-landing: holding right past the runway edge crashes off the side', () => {
+  let s = elStart(EL_STABLE_RNG)
+  s = elSetInput(s, 'right', true)
+  // Drop the altitude artificially so touchdown happens well before the runway,
+  // while the accumulated lateral drift has pushed the plane past ±15 m.
+  s = { ...s, y: 8 }
+  let guard = 0
+  while (s.phase === 'flying' && guard++ < 100) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'crashing')
+  assert.equal(s.outcome, 'crashed')
+  assert.equal(s.score, 0)
+  assert.ok(Math.abs(s.x) > RUNWAY_HALF_WIDTH_M, `expected |x| > 15, got ${s.x}`)
+  // Crash animation finishes after CRASH_ANIM_MS
+  guard = 0
+  while (s.phase === 'crashing' && guard++ < 100) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'over')
+})
+
+test('emergency-landing: floating past the runway end is an overshoot crash', () => {
+  let s = elStart(EL_STABLE_RNG)
+  s = elSetInput(s, 'up', true) // hold altitude longer
+  s = { ...s, y: 40, z: RUNWAY_END_M - 120, vspeed: -2 }
+  let guard = 0
+  let diveVspeed = 0
+  // The plane keeps flying into a death dive (both engines out) until it hits the ground.
+  while (s.phase === 'flying' && guard++ < 400) {
+    s = elTick(s, 100, EL_STABLE_RNG)
+    if (s.phase === 'flying') diveVspeed = s.vspeed
+  }
+  assert.equal(s.phase, 'crashing')
+  assert.equal(s.crashKind, 'overshoot')
+  assert.equal(s.engineFire, 'both')
+  assert.ok(s.failing, 'expected failing flag after the overrun')
+  // The death dive descends faster than any normal pitch input allows.
+  assert.ok(diveVspeed <= -5, `expected a steep dive, vspeed=${diveVspeed}`)
+})
+
+test('emergency-landing: the left engine catches fire mid-approach', () => {
+  let s = elStart(EL_STABLE_RNG)
+  const before = elTick(s, ENGINE_FIRE_AT_MS - 1000, EL_STABLE_RNG)
+  assert.equal(before.engineFire, null)
+  s = elTick(before, 2000, EL_STABLE_RNG)
+  assert.equal(s.engineFire, 'left')
+  assert.equal(s.failing, false)
+})
+
+test('emergency-landing: a dying plane cannot stick the landing', () => {
+  // Overrun puts the plane in the death dive; even over the runway it must crash.
+  let s = elStart(EL_STABLE_RNG)
+  s = { ...s, failing: true, engineFire: 'both', z: RUNWAY_START_M + 200, y: 20, vspeed: -2 }
+  let guard = 0
+  while (s.phase === 'flying' && guard++ < 100) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'crashing')
+  assert.equal(s.crashKind, 'overshoot')
+  assert.equal(s.score, 0)
+})
+
+test('emergency-landing: a late touchdown whose rollout passes the runway end is an overrun crash', () => {
+  // Touch down on the pavement near the far end with most of the 55 m/s still on the clock.
+  let s = { ...elStart(EL_STABLE_RNG), phase: 'taxiing', y: 0, vspeed: 0, speed: 55, z: RUNWAY_END_M - 60 }
+  let guard = 0
+  while (s.phase === 'taxiing' && guard++ < 100) s = elTick(s, 100, EL_STABLE_RNG)
+  assert.equal(s.phase, 'crashing')
+  assert.equal(s.crashKind, 'overshoot')
+  assert.equal(s.score, 0)
+  // And one that stops in time stays a clean landing.
+  let ok = { ...elStart(EL_STABLE_RNG), phase: 'taxiing', y: 0, vspeed: 0, speed: 55, z: RUNWAY_END_M - 400 }
+  let guard2 = 0
+  while (ok.phase === 'taxiing' && guard2++ < 200) ok = elTick(ok, 100, EL_STABLE_RNG)
+  assert.equal(ok.phase, 'over')
+  assert.ok(ok.z < RUNWAY_END_M, `expected a stop before the runway end, got z=${ok.z}`)
+})
+
+test('emergency-landing: inputs are ignored outside the flying phase', () => {
+  const s = elStart(EL_STABLE_RNG)
+  const over = { ...s, phase: 'over' }
+  assert.equal(elSetInput(over, 'left', true), over)
+  const taxi = { ...s, phase: 'taxiing' }
+  assert.equal(elSetInput(taxi, 'left', true), taxi)
+})
+
+test('emergency-landing: wind gusts re-target and ease the wind over time', () => {
+  let s = elStart(() => 1) // gusts target +WIND_MAX
+  assert.equal(s.windX, 0)
+  const afterGust = elTick(s, 3000, () => 1)
+  assert.ok(afterGust.windX > 0, 'wind should build toward a positive gust')
+  // And a left target with rng() = 0
+  let s2 = elStart(() => 0)
+  const afterGust2 = elTick(s2, 3000, () => 0)
+  assert.ok(afterGust2.windX < 0, 'wind should build toward a negative gust')
+})
+
+test('emergency-landing: tick never mutates its input state', () => {
+  const s = elStart(EL_STABLE_RNG)
+  const before = { ...s, input: { ...s.input } }
+  elTick(s, 250, EL_STABLE_RNG)
+  assert.deepEqual(s, before)
+})
+
+test('emergency-landing: ratings and crash reasons cover their ranges', () => {
+  assert.equal(elRating(100), 'PERFECT LANDING')
+  assert.equal(elRating(80), 'GREAT LANDING')
+  assert.equal(elRating(60), 'GOOD LANDING')
+  assert.equal(elRating(30), 'ROUGH LANDING')
+  assert.equal(elRating(0), 'BARELY MADE IT')
+  for (const kind of ['short', 'side', 'hard', 'overshoot', 'fuel']) {
+    assert.ok(elCrashReason(kind).length > 10)
+  }
+})
+
+test('emergency-landing: score rules accept one-landing scores and reject impossible ones', () => {
+  const base = { gameKey: 'emergency-landing', completionTime: null, difficulty: null }
+  assert.equal(validateScoreRules({ ...base, score: 100, playDurationMs: 25000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, playDurationMs: 20000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 150, playDurationMs: 60000 }).valid, false) // over max
+  assert.equal(validateScoreRules({ ...base, score: 100, playDurationMs: 1000 }).valid, false) // too fast
+  assert.equal(
+    validateScoreRules({ ...base, score: 90, playDurationMs: 25000, difficulty: 'easy' }).valid,
+    false
+  )
+})
+
+// ---------- Stunt Plane ----------
+import {
+  createInitialState as spInit,
+  startGame as spStart,
+  setControl as spSetControl,
+  setMouseInput as spSetMouse,
+  tick as spTick,
+  generateGates as spGenerateGates,
+  getNextGate as spGetNextGate,
+  getDistanceToNextGate as spGetDistance,
+  GAME_DURATION_MS as SP_DURATION,
+  GATE_COUNT as SP_GATE_COUNT,
+  GATE_RADIUS as SP_GATE_RADIUS,
+  POINTS_PER_GATE as SP_POINTS_GATE,
+  POINTS_ROLL as SP_POINTS_ROLL,
+  PLANE_SPEED_BASE as SP_SPEED_BASE,
+  PLANE_SPEED_BOOST as SP_SPEED_BOOST,
+  BOOST_DURATION_MS as SP_BOOST_DUR,
+  BOOST_COOLDOWN_MS as SP_BOOST_CD,
+  MAX_COMBO as SP_MAX_COMBO,
+  GROUND_LEVEL as SP_GROUND,
+} from '../src/features/stunt-plane/logic.ts'
+
+test('stunt-plane: initial state has correct defaults', () => {
+  const s = spInit()
+  assert.equal(s.phase, 'idle')
+  assert.equal(s.score, 0)
+  assert.equal(s.combo, 1)
+  assert.equal(s.currentGateIndex, 0)
+  assert.equal(s.gates.length, SP_GATE_COUNT)
+  assert.equal(s.plane.speed, SP_SPEED_BASE)
+})
+
+test('stunt-plane: gates are generated along the course', () => {
+  const gates = spGenerateGates(() => 0.5)
+  assert.equal(gates.length, SP_GATE_COUNT)
+  for (let i = 1; i < gates.length; i++) {
+    assert.ok(gates[i].position.z > gates[i - 1].position.z, 'gates must be ordered by z')
+  }
+  assert.ok(gates.every((g) => !g.passed), 'all gates start unpassed')
+})
+
+test('stunt-plane: startGame begins playing', () => {
+  const s = spStart()
+  assert.equal(s.phase, 'playing')
+  assert.equal(s.elapsedMs, 0)
+})
+
+test('stunt-plane: tick advances time and position', () => {
+  let s = spStart()
+  const startZ = s.plane.position.z
+  s = spTick(s, 1000, () => 0.5)
+  assert.equal(s.elapsedMs, 1000)
+  assert.ok(s.plane.position.z > startZ, 'plane should move forward')
+})
+
+test('stunt-plane: pitch control affects altitude', () => {
+  let s = spStart()
+  const startY = s.plane.position.y
+  s = spSetControl(s, 'pitchUp', true)
+  for (let i = 0; i < 60; i++) s = spTick(s, 16, () => 0.5)
+  assert.ok(s.plane.position.y > startY, 'pitching up should gain altitude')
+
+  let s2 = spStart()
+  s2 = spSetControl(s2, 'pitchDown', true)
+  for (let i = 0; i < 60; i++) s2 = spTick(s2, 16, () => 0.5)
+  assert.ok(s2.plane.position.y < startY, 'pitching down should lose altitude')
+})
+
+test('stunt-plane: roll control tilts the plane', () => {
+  let s = spStart()
+  s = spSetControl(s, 'rollRight', true)
+  for (let i = 0; i < 30; i++) s = spTick(s, 16, () => 0.5)
+  assert.ok(s.plane.roll !== 0, 'rolling right should change roll angle')
+})
+
+test('stunt-plane: rolling causes the plane to turn (bank-to-turn)', () => {
+  let s = spStart()
+  const initialYaw = s.plane.yaw
+  s = spSetControl(s, 'rollLeft', true)
+  // Roll for a bit
+  for (let i = 0; i < 20; i++) s = spTick(s, 16, () => 0.5)
+  // Now it's banked left, it should be turning left (yaw increasing)
+  const bankedYaw = s.plane.yaw
+  assert.ok(bankedYaw > initialYaw, 'banking left should increase yaw (turn left)')
+
+  let s2 = spStart()
+  s2 = spSetControl(s2, 'rollRight', true)
+  for (let i = 0; i < 20; i++) s2 = spTick(s2, 16, () => 0.5)
+  assert.ok(s2.plane.yaw < initialYaw, 'banking right should decrease yaw (turn right)')
+})
+
+test('stunt-plane: wings auto-level when roll input is released', () => {
+  let s = spStart()
+  s = spSetControl(s, 'rollRight', true)
+  for (let i = 0; i < 10; i++) s = spTick(s, 16, () => 0.5)
+  const bankedRoll = s.plane.roll
+  assert.ok(Math.abs(bankedRoll) > 0.1)
+
+  s = spSetControl(s, 'rollRight', false)
+  for (let i = 0; i < 60; i++) s = spTick(s, 16, () => 0.5)
+  assert.ok(Math.abs(s.plane.roll) < Math.abs(bankedRoll), 'roll should decay toward zero')
+})
+
+test('stunt-plane: boost activates and has cooldown', () => {
+  let s = spStart()
+  assert.equal(s.boostTimer, 0)
+  assert.equal(s.boostCooldown, 0)
+  s = spSetControl(s, 'boost', true)
+  s = spTick(s, 16, () => 0.5)
+  assert.ok(s.boostTimer > 0, 'boost should activate')
+  // Let boost run out
+  for (let i = 0; i < 200; i++) s = spTick(s, 16, () => 0.5)
+  assert.ok(s.boostCooldown > 0, 'boost should enter cooldown')
+})
+
+test('stunt-plane: passing through a gate scores points and advances index', () => {
+  let s = spStart()
+  // Position the plane right before the first gate
+  const gate = s.gates[0]
+  s = {
+    ...s,
+    plane: {
+      ...s.plane,
+      position: { x: gate.position.x, y: gate.position.y, z: gate.position.z - 2 },
+    },
+  }
+  s = spTick(s, 100, () => 0.5)
+  assert.equal(s.currentGateIndex, 1)
+  assert.equal(s.gates[0].passed, true)
+  assert.ok(s.score >= SP_POINTS_GATE)
+  assert.equal(s.justPassedGate, true)
+})
+
+test('stunt-plane: missing a gate does not score', () => {
+  let s = spStart()
+  const gate = s.gates[0]
+  // Position the plane far off to the side of the gate
+  s = {
+    ...s,
+    plane: {
+      ...s.plane,
+      position: { x: gate.position.x + 100, y: gate.position.y, z: gate.position.z - 2 },
+    },
+  }
+  s = spTick(s, 100, () => 0.5)
+  assert.equal(s.currentGateIndex, 0)
+  assert.equal(s.score, 0)
+})
+
+test('stunt-plane: combo builds and decays', () => {
+  let s = spStart()
+  // Pass through first gate
+  const gate = s.gates[0]
+  s = {
+    ...s,
+    plane: {
+      ...s.plane,
+      position: { x: gate.position.x, y: gate.position.y, z: gate.position.z - 2 },
+    },
+  }
+  s = spTick(s, 100, () => 0.5)
+  assert.equal(s.combo, 2)
+  assert.ok(s.comboTimer > 0)
+  // Let combo decay
+  for (let i = 0; i < 250; i++) s = spTick(s, 16, () => 0.5)
+  assert.equal(s.combo, 1)
+})
+
+test('stunt-plane: combo is capped at max', () => {
+  let s = spStart()
+  s = { ...s, combo: SP_MAX_COMBO, comboTimer: 3000 }
+  const gate = s.gates[0]
+  s = {
+    ...s,
+    plane: {
+      ...s.plane,
+      position: { x: gate.position.x, y: gate.position.y, z: gate.position.z - 2 },
+    },
+  }
+  s = spTick(s, 100, () => 0.5)
+  assert.equal(s.combo, SP_MAX_COMBO)
+})
+
+test('stunt-plane: ground collision bounces the plane', () => {
+  let s = spStart()
+  s = { ...s, plane: { ...s.plane, position: { x: 0, y: 2, z: 100 }, velocity: { x: 0, y: -50, z: 55 } } }
+  s = spTick(s, 100, () => 0.5)
+  assert.ok(s.plane.position.y >= SP_GROUND, 'plane should stay above ground')
+})
+
+test('stunt-plane: game ends after duration', () => {
+  let s = spStart()
+  s = spTick(s, SP_DURATION, () => 0.5)
+  assert.equal(s.phase, 'over')
+})
+
+test('stunt-plane: completing all gates ends the game with time bonus', () => {
+  let s = spStart()
+  // Artificially complete all gates
+  s = { ...s, currentGateIndex: SP_GATE_COUNT - 1, score: 1000 }
+  const gate = s.gates[SP_GATE_COUNT - 1]
+  s = {
+    ...s,
+    gates: s.gates.map((g, i) => (i < SP_GATE_COUNT - 1 ? { ...g, passed: true } : g)),
+    plane: {
+      ...s.plane,
+      position: { x: gate.position.x, y: gate.position.y, z: gate.position.z - 2 },
+    },
+  }
+  const prevScore = s.score
+  s = spTick(s, 100, () => 0.5)
+  assert.equal(s.phase, 'over')
+  assert.ok(s.score > prevScore + SP_POINTS_GATE, 'should include time bonus')
+})
+
+test('stunt-plane: getNextGate and getDistanceToNextGate work', () => {
+  const s = spStart()
+  const next = spGetNextGate(s)
+  assert.ok(next !== null)
+  assert.deepEqual(next, s.gates[0])
+  const dist = spGetDistance(s)
+  assert.ok(dist > 0)
+})
+
+test('stunt-plane: tick does not mutate input state', () => {
+  const s = spStart()
+  const before = JSON.stringify(s)
+  spTick(s, 100, () => 0.5)
+  assert.equal(JSON.stringify(s), before)
+})
+
+test('stunt-plane: score rules accept plausible scores and reject impossible ones', () => {
+  const base = { gameKey: 'stunt-plane', completionTime: null, difficulty: null }
+  assert.equal(validateScoreRules({ ...base, score: 5000, playDurationMs: 90000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 0, playDurationMs: 30000 }).valid, true)
+  assert.equal(validateScoreRules({ ...base, score: 150000, playDurationMs: 90000 }).valid, false) // over max
+  assert.equal(validateScoreRules({ ...base, score: 50000, playDurationMs: 5000 }).valid, false) // too fast
+  assert.equal(
+    validateScoreRules({ ...base, score: 1000, playDurationMs: 60000, difficulty: 'easy' }).valid,
+    false
+  )
+})
+
 // ---------- Leaderboard page (source guards — no DOM harness in this repo) ----------
 const leaderboardSource = readFileSync(resolve('src/app/(public)/leaderboard/page.tsx'), 'utf-8')
 

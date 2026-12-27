@@ -13,6 +13,9 @@ export type GameKey =
   | 'tone-drop'
   | 'heist-rush'
   | 'sky-brawl'
+  | 'chase-thief'
+  | 'emergency-landing'
+  | 'stunt-plane'
 
 export type Difficulty = 'easy' | 'medium' | 'hard'
 

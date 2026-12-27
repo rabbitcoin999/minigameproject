@@ -32,6 +32,12 @@ const TARGET_RANGES: Record<string, [number, number]> = {
   'tone-drop': [50, 80],
   'heist-rush': [40000, 80000],
   'sky-brawl': [500, 2000],
+  // Realistic play tops out around ~20-22 catches (dev's near-perfect best is 19);
+  // the server-side maxScore of 200 is only an anti-cheat bound, not a real target.
+  'chase-thief': [8, 18],
+  // Max landing score is 100 (70 centerline + 30 flare). Capped at 80 so a
+  // goal never demands a near-flawless landing.
+  'emergency-landing': [40, 80],
 }
 
 function getToday(): string {
@@ -183,4 +189,3 @@ export async function checkDailyGoals(
   if (error) throw new Error(`Database error: ${error.message}`)
   return data?.length ?? 0
 }
-

@@ -34,6 +34,7 @@ export default function LeaderboardPage() {
   const [selectedGame, setSelectedGame] = useState<GameKey>('snake')
   const [difficulty, setDifficulty] = useState<Difficulty | null>(null)
   const [mode, setMode] = useState<string | null>(null)
+  const [rankBy, setRankBy] = useState<'score' | 'time'>('score')
   const [entries, setEntries] = useState<Entry[]>([])
   const [myRank, setMyRank] = useState<MyRank | null>(null)
   const [page, setPage] = useState(1)
@@ -42,9 +43,10 @@ export default function LeaderboardPage() {
 
   const game = getGameConfig(selectedGame)
 
-  // Reset page, difficulty & mode when switching games
+  // Reset page, difficulty, mode & ranking metric when switching games
   useEffect(() => {
     setPage(1)
+    setRankBy('score')
     if (game.hasDifficulty) {
       setDifficulty('easy')
     } else {
@@ -74,6 +76,7 @@ export default function LeaderboardPage() {
       const params = new URLSearchParams({ page: String(page), pageSize: '25' })
       if (difficulty) params.set('difficulty', difficulty)
       if (mode) params.set('mode', mode)
+      if (game.hasTimeRanking) params.set('rankBy', rankBy)
 
       const res = await fetch(`/api/leaderboard/${selectedGame}?${params}`)
       if (res.ok) {
@@ -89,6 +92,7 @@ export default function LeaderboardPage() {
         const meParams = new URLSearchParams()
         if (difficulty) meParams.set('difficulty', difficulty)
         if (mode) meParams.set('mode', mode)
+        if (game.hasTimeRanking) meParams.set('rankBy', rankBy)
         const meRes = await fetch(`/api/leaderboard/${selectedGame}/me?${meParams}`)
         if (meRes.ok) {
           const meJson = await meRes.json()
@@ -107,13 +111,21 @@ export default function LeaderboardPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedGame, difficulty, mode, page, player])
+  }, [selectedGame, difficulty, mode, rankBy, page, player, game.hasDifficulty, game.hasTimeRanking])
 
   useEffect(() => {
     void load()
   }, [load])
 
+  // Primary metric shown in the score column (follows the active ranking mode
+  // for games that support time ranking).
   const formatScore = (entry: Entry): string => {
+    if (game.hasTimeRanking) {
+      if (rankBy === 'time' && entry.completionTime !== null) {
+        return `${(entry.completionTime / 1000).toFixed(2)}s`
+      }
+      return `${entry.score} pts`
+    }
     if ((game.key === 'memory' || game.key === 'heist-rush') && entry.completionTime !== null) {
       return `${(entry.completionTime / 1000).toFixed(2)}s`
     }
@@ -130,6 +142,17 @@ export default function LeaderboardPage() {
       return `${entry.score} pts`
     }
     return `${entry.score} pts`
+  }
+
+  // Secondary metric shown under the primary one (only for dual-metric games).
+  const formatSecondary = (entry: Entry): string | null => {
+    if (!game.hasTimeRanking) return null
+    if (rankBy === 'time') {
+      return `${entry.score} pts`
+    }
+    return entry.completionTime !== null
+      ? `${(entry.completionTime / 1000).toFixed(2)}s`
+      : null
   }
 
   return (
@@ -192,6 +215,38 @@ export default function LeaderboardPage() {
         </div>
       )}
 
+      {/* Ranking metric toggle (games that record both score and time) */}
+      {game.hasTimeRanking && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            onClick={() => {
+              setRankBy('score')
+              setPage(1)
+            }}
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
+              rankBy === 'score'
+                ? 'bg-primary-500/20 text-primary-300 ring-1 ring-primary-500/50'
+                : 'text-dark-400 hover:bg-dark-800'
+            }`}
+          >
+            🏆 By Score
+          </button>
+          <button
+            onClick={() => {
+              setRankBy('time')
+              setPage(1)
+            }}
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wider transition ${
+              rankBy === 'time'
+                ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/50'
+                : 'text-dark-400 hover:bg-dark-800'
+            }`}
+          >
+            ⏱ By Time
+          </button>
+        </div>
+      )}
+
       {/* My rank banner */}
       {player && myRank && myRank.rank !== null && (
         <div className="mt-5 rounded-xl border border-primary-500/30 bg-primary-500/10 px-5 py-3">
@@ -222,7 +277,9 @@ export default function LeaderboardPage() {
         <div className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 border-b border-dark-800 bg-dark-800/50 px-4 py-3 text-xs font-semibold uppercase tracking-wider text-dark-400 sm:grid-cols-[4rem_1fr_auto_auto]">
           <span>Rank</span>
           <span>Player</span>
-          <span className="text-right">{game.scoreLabel}</span>
+          <span className="text-right">
+            {game.hasTimeRanking ? (rankBy === 'time' ? 'Time' : 'Score') : game.scoreLabel}
+          </span>
           <span className="hidden text-right sm:block">Date</span>
         </div>
 
@@ -267,8 +324,15 @@ export default function LeaderboardPage() {
                   </span>
                 </span>
                 <span className="truncate font-medium text-white">{entry.playerId}</span>
-                <span className="text-right font-mono text-sm text-primary-400">
-                  {formatScore(entry)}
+                <span className="text-right">
+                  <span className="block font-mono text-sm text-primary-400">
+                    {formatScore(entry)}
+                  </span>
+                  {formatSecondary(entry) && (
+                    <span className="block font-mono text-xs text-dark-500">
+                      {formatSecondary(entry)}
+                    </span>
+                  )}
                 </span>
                 <span className="hidden text-right text-xs text-dark-500 sm:block">
                   {new Date(entry.achievedAt).toLocaleDateString()}
