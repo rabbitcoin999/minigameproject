@@ -4,111 +4,49 @@ import type { GameKey, Difficulty, GameScore } from '@/types/game'
 export interface SubmitScoreInput {
   playerId: string // UUID
   gameId: string // UUID
+  sessionToken: string
   score: number
   completionTime: number | null
   difficulty: Difficulty | null
-  playDurationMs: number | null
-  sessionToken: string | null
+  playDurationMs: number
+  minElapsedMs: number
 }
 
-export interface SubmitScoreResult {
-  scoreId: string
-  isNewPersonalBest: boolean
-  previousBest: number | null
-}
+export type SubmitScoreResult =
+  | { status: 'ok'; scoreId: string; isNewPersonalBest: boolean; previousBest: number | null }
+  | {
+      status:
+        | 'invalid_session'
+        | 'session_used'
+        | 'session_expired'
+        | 'game_unavailable'
+        | 'invalid_score'
+        | 'too_fast'
+    }
 
+/** Atomic submission via the submit_game_score() RPC (migration 0014). */
 export async function submitScore(input: SubmitScoreInput): Promise<SubmitScoreResult> {
-  const supabase = getSupabaseAdmin()
-
-  // Does this game rank lower scores better? (memory, reaction)
-  const { data: gameRow, error: gameErr } = await supabase
-    .from('games')
-    .select('lower_is_better')
-    .eq('id', input.gameId)
-    .maybeSingle()
-
-  if (gameErr) throw new Error(`Database error: ${gameErr.message}`)
-  const lowerIsBetter: boolean = (gameRow as { lower_is_better: boolean } | null)?.lower_is_better ?? false
-
-  // Compute previous best BEFORE inserting, so the just-submitted score
-  // doesn't count as its own baseline.
-  const previousBest = await getPersonalBestValue(
-    input.playerId,
-    input.gameId,
-    input.difficulty,
-    lowerIsBetter
-  )
-
-  // Insert the score
-  const { data: inserted, error: insertError } = await supabase
-    .from('game_scores')
-    .insert({
-      player_id: input.playerId,
-      game_id: input.gameId,
-      score: input.score,
-      completion_time: input.completionTime,
-      difficulty: input.difficulty,
-      play_duration_ms: input.playDurationMs,
-      session_id: input.sessionToken,
-    })
-    .select('id')
-    .single()
-
-  if (insertError) throw new Error(`Database error: ${insertError.message}`)
-
-  // Mark the game session as completed (if a session token was provided)
-  if (input.sessionToken) {
-    await supabase
-      .from('game_sessions')
-      .update({ completed: true })
-      .eq('session_token', input.sessionToken)
-      .eq('player_id', input.playerId)
-  }
-
-  // Update player stats: count this game play, add play duration
-  const { error: statsError } = await supabase.rpc('increment_player_stats', {
+  const { data, error } = await getSupabaseAdmin().rpc('submit_game_score', {
     p_player_id: input.playerId,
-    p_games_delta: 1,
-    p_play_time_delta: input.playDurationMs ?? 0,
+    p_game_id: input.gameId,
+    p_session_token: input.sessionToken,
+    p_score: input.score,
+    p_completion_time: input.completionTime,
+    p_difficulty: input.difficulty,
+    p_duration_ms: input.playDurationMs,
+    p_min_elapsed_ms: input.minElapsedMs,
   })
 
-  if (statsError) {
-    // Fall back to manual increment if RPC is not available
-    console.warn('increment_player_stats RPC not available, skipping stats update')
-  }
+  if (error) throw new Error(`Database error: ${error.message}`)
 
-  const isNewPersonalBest =
-    previousBest === null || (lowerIsBetter ? input.score < previousBest : input.score > previousBest)
+  if (data.status !== 'ok') return { status: data.status }
 
   return {
-    scoreId: inserted.id,
-    isNewPersonalBest,
-    previousBest,
+    status: 'ok',
+    scoreId: data.score_id,
+    isNewPersonalBest: data.is_new_personal_best,
+    previousBest: data.previous_best,
   }
-}
-
-async function getPersonalBestValue(
-  playerId: string,
-  gameId: string,
-  difficulty: Difficulty | null,
-  lowerIsBetter: boolean
-): Promise<number | null> {
-  const supabase = getSupabaseAdmin()
-  let query = supabase
-    .from('game_scores')
-    .select('score')
-    .eq('player_id', playerId)
-    .eq('game_id', gameId)
-    .order('score', { ascending: lowerIsBetter })
-    .limit(1)
-
-  if (difficulty) {
-    query = query.eq('difficulty', difficulty)
-  }
-
-  const { data, error } = await query.maybeSingle()
-  if (error) return null
-  return data?.score ?? null
 }
 
 export async function getGameScores(

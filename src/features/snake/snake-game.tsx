@@ -28,7 +28,7 @@ export function SnakeGame() {
   const startTimeRef = useRef<number>(0)
   const elapsedRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   // Load personal best
@@ -173,12 +173,13 @@ export function SnakeGame() {
     setState(createInitialState())
     directionRef.current = 'right'
     pendingDirRef.current = 'right'
-    startTimeRef.current = 0
+    startTimeRef.current = Date.now()
     elapsedRef.current = 0
+    startRun('snake')
     setSaveState(null)
     setPhase('running')
     play('start')
-  }, [play])
+  }, [play, startRun])
 
   const togglePause = () => {
     if (phase === 'running') {

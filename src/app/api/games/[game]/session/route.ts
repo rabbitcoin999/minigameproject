@@ -3,13 +3,15 @@ import { randomBytes } from 'crypto'
 import { getSession } from '@/lib/auth/session'
 import { getGameByKey } from '@/lib/database/queries'
 import { getSupabaseAdmin } from '@/lib/database/supabase'
-import { apiSuccess, apiError, unauthorizedResponse, serverErrorResponse, notFoundResponse } from '@/lib/api/response'
+import { apiSuccess, apiError, unauthorizedResponse, serverErrorResponse, notFoundResponse, rateLimitResponse } from '@/lib/api/response'
+import { rateLimit } from '@/lib/auth/rate-limit'
 
 // Server-issued gameplay session for anti-cheat.
-// Games that need extra protection call this when a play starts; the returned
-// token must be sent back with the score submission.
+// Every game calls this when a run starts; the returned single-use token is
+// REQUIRED to submit that run's score.
 
-const SESSION_TTL_MS = 30 * 60 * 1000 // 30 minutes max per game session
+// Endless games (and paused tabs) can run for hours.
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000
 
 export async function POST(
   request: NextRequest,
@@ -19,6 +21,11 @@ export async function POST(
     const session = await getSession()
     if (!session) {
       return unauthorizedResponse()
+    }
+
+    const limit = await rateLimit(`session:${session.playerId}`, 120, 60 * 1000)
+    if (!limit.allowed) {
+      return rateLimitResponse(limit.resetAt, limit.unavailable)
     }
 
     const { game: gameKey } = params

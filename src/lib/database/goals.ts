@@ -182,7 +182,7 @@ export async function checkDailyGoals(
       ? query.gte('target_score', score)
       : query.lte('target_score', score)
   } else if (completionTime !== null) {
-    query = query.lte('target_score', completionTime)
+    query = query.gte('target_score', completionTime)
   }
 
   const { data, error } = await query.select('id')

@@ -1,4 +1,5 @@
 import type { GameKey, Difficulty } from '@/types/game'
+import { TOTAL_ROUNDS, MIN_DELAY_MS } from '../../features/reaction/logic.ts'
 
 // Tone Drop constants for validation
 const TONE_DROP_MAX_SCORE = 100
@@ -186,6 +187,26 @@ export function validateScoreRules(input: ScoreValidationInput): ScoreValidation
     }
   }
 
+  // Tone Drop runs are a fixed length, which also selects the leaderboard mode.
+  if (
+    input.gameKey === 'tone-drop' &&
+    input.playDurationMs !== null &&
+    input.playDurationMs !== 30_000 &&
+    input.playDurationMs !== 60_000
+  ) {
+    return { valid: false, reason: 'Invalid play duration.' }
+  }
+
+  // Heist Rush time includes penalties; the duration can never exceed it.
+  if (
+    input.gameKey === 'heist-rush' &&
+    input.completionTime !== null &&
+    input.playDurationMs !== null &&
+    input.playDurationMs > input.completionTime
+  ) {
+    return { valid: false, reason: 'Invalid play duration.' }
+  }
+
   // Score upper bound (memory: move count cap, not 0)
   const maxScore = input.gameKey === 'reaction' ? rule.maxCompletionTime! : rule.maxScore
   if (input.score > maxScore) {
@@ -228,4 +249,46 @@ export function validateScoreRules(input: ScoreValidationInput): ScoreValidation
   }
 
   return { valid: true }
+}
+
+// Allowance for the delay between a run starting in the browser and its
+// session row being created.
+export const SESSION_GRACE_MS = 10_000
+
+// Games whose run always lasts a fixed time.
+const FIXED_RUN_MS: Partial<Record<GameKey, number>> = {
+  'whack-a-mole': 30_000,
+  'chase-thief': 60_000,
+}
+
+/**
+ * The least real time (server clock) that must separate session creation from
+ * score submission for the claimed result to be possible.
+ */
+export function computeMinElapsedMs(input: {
+  gameKey: GameKey
+  score: number
+  completionTime: number | null
+  playDurationMs: number
+}): number {
+  const { gameKey, score, completionTime, playDurationMs } = input
+  const claims = [FIXED_RUN_MS[gameKey] ?? 0]
+
+  if (gameKey === 'heist-rush') {
+    // completionTime = real time + penalties (score) - bonuses
+    claims.push((completionTime ?? 0) - score)
+  } else {
+    claims.push(playDurationMs, completionTime ?? 0)
+  }
+
+  if (gameKey === 'reaction') {
+    claims.push(TOTAL_ROUNDS * (MIN_DELAY_MS + score))
+  }
+
+  const perPoint = SCORE_RULES[gameKey].minDurationPerPoint
+  if (perPoint !== undefined) {
+    claims.push((score * perPoint) / 3) // same 3x tolerance as validateScoreRules
+  }
+
+  return Math.max(0, Math.ceil(Math.max(...claims) - SESSION_GRACE_MS))
 }

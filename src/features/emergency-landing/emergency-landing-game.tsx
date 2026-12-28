@@ -51,7 +51,7 @@ export function EmergencyLandingGame() {
   const engineFirePlayedRef = useRef<boolean>(false)
   const hudRef = useRef<HudSnapshot | null>(null)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   useEffect(() => {
@@ -107,9 +107,10 @@ export function EmergencyLandingGame() {
     elapsedRef.current = 0
     engineFirePlayedRef.current = false
     hudRef.current = null
+    startRun('emergency-landing')
     play('start')
     viewportRef.current?.start()
-  }, [play])
+  }, [play, startRun])
 
   const pauseGame = useCallback(() => {
     if (phaseRef.current === 'running') {

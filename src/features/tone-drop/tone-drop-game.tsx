@@ -49,7 +49,7 @@ const MODE_LABELS: Record<Mode, string> = {
 
 export function ToneDropGame() {
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   // Game state
@@ -249,10 +249,11 @@ export function ToneDropGame() {
     setPhase('playing')
     startTimeRef.current = performance.now()
     pausedTimeRef.current = 0
+    startRun('tone-drop')
 
     play('toneDropStart')
     animationRef.current = requestAnimationFrame(animate)
-  }, [bpm, durationMs, play, animate, stopLoop])
+  }, [bpm, durationMs, play, animate, stopLoop, startRun])
 
   const pauseGame = useCallback(() => {
     if (phase !== 'playing') return

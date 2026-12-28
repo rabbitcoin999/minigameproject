@@ -32,12 +32,17 @@ export function Game2048() {
   const startTimeRef = useRef<number>(Date.now())
   const maxTileRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   useEffect(() => {
     maxTileRef.current = Math.max(...grid.flat())
   }, [grid])
+
+  // The first run starts as soon as the page opens
+  useEffect(() => {
+    startRun('2048')
+  }, [startRun])
 
   // Load personal best
   useEffect(() => {
@@ -168,6 +173,7 @@ export function Game2048() {
     setSaveState(null)
     historyRef.current = []
     startTimeRef.current = Date.now()
+    startRun('2048')
   }
 
   const canUndo = historyRef.current.length > 0 && phase === 'playing'

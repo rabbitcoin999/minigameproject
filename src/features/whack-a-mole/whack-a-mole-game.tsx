@@ -35,7 +35,7 @@ export function WhackAMoleGame() {
   const nextSpawnGapRef = useRef<number>(700)
   const lastDifficultyCheckRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   useEffect(() => {
@@ -69,6 +69,7 @@ export function WhackAMoleGame() {
     setPhase('playing')
     submittedRef.current = false
     startRef.current = Date.now()
+    startRun('whack-a-mole')
     nextSpawnGapRef.current = 700
     lastDifficultyCheckRef.current = 0
     play('start')
@@ -106,7 +107,7 @@ export function WhackAMoleGame() {
 
     // Start spawning
     trySpawn()
-  }, [stopAll, play])
+  }, [stopAll, play, startRun])
 
   const hitMole = useCallback(
     (cell: number) => {

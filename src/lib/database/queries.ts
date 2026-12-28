@@ -109,27 +109,3 @@ export async function getPlayerStats(playerId: string): Promise<PlayerStats | nu
   if (error) throw new Error(`Database error: ${error.message}`)
   return data as PlayerStats | null
 }
-
-export async function incrementPlayerStats(
-  playerId: string,
-  gamesDelta: number,
-  playTimeMsDelta: number
-): Promise<void> {
-  const supabase = getSupabaseAdmin()
-  // Upsert-safe increment: fetch, add, write (Supabase JS doesn't have SQL expressions directly)
-  const existing = await getPlayerStats(playerId)
-  const currentGames = existing?.total_games_played ?? 0
-  const currentTime = existing?.total_play_time ?? 0
-
-  const { error } = await supabase.from('player_stats').upsert(
-    {
-      player_id: playerId,
-      total_games_played: currentGames + gamesDelta,
-      total_play_time: currentTime + playTimeMsDelta,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'player_id' }
-  )
-
-  if (error) throw new Error(`Database error: ${error.message}`)
-}

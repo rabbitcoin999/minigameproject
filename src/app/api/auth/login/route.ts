@@ -19,9 +19,9 @@ export async function POST(request: NextRequest) {
   try {
     // Rate limit: 10 login attempts per 15 minutes per IP
     const ip = getClientIp(request.headers)
-    const limit = rateLimit(`login:${ip}`, 10, 15 * 60 * 1000)
+    const limit = await rateLimit(`login:${ip}`, 10, 15 * 60 * 1000)
     if (!limit.allowed) {
-      return rateLimitResponse(limit.resetAt)
+      return rateLimitResponse(limit.resetAt, limit.unavailable)
     }
 
     const body = await request.json().catch(() => null)
