@@ -36,11 +36,11 @@ A comprehensive guide to the architecture, games, and implementation of the Mini
 
 ## Project Overview
 
-The MiniGames Platform is a full-stack web application where players register with a **Player ID + password** (no email required), play 10 classic and original mini-games, save scores automatically, and compete on global leaderboards.
+The MiniGames Platform is a full-stack web application where players register with a **Player ID + password** (no email required), play 15 classic and original mini-games, save scores automatically, and compete on global leaderboards.
 
 ### Key Features
 
-- **10 Fully Playable Games** — Snake, 2048, Memory, Reaction, Whack-a-Mole, Neon Runner, Brick Blast, Apex Racing, Tank Fight, Tone Drop
+- **15 Fully Playable Games** — Snake, 2048, Memory, Reaction, Whack-a-Mole, Neon Runner, Brick Blast, Apex Racing, Tank Fight, Tone Drop, Heist Rush, Sky Brawl, Chase Thief, Emergency Landing, Stunt Plane Challenge
 - **Custom Authentication** — Player ID + password (bcrypt), HTTP-only JWT cookies, rate limiting
 - **Global Leaderboards** — Per game, with difficulty splits where applicable
 - **Player Profiles & Statistics** — Personal bests, play counts, recent history, aggregate stats
@@ -183,7 +183,7 @@ mini-games-platform/
 │   │   ├── auth/
 │   │   │   ├── password.ts          # bcrypt helpers
 │   │   │   ├── session.ts           # JWT session management
-│   │   │   └── rate-limit.ts        # In-memory rate limiting
+│   │   │   └── rate-limit.ts        # Shared (database-backed) rate limiting
 │   │   ├── database/
 │   │   │   ├── supabase.ts          # Supabase clients (admin + anon)
 │   │   │   ├── queries.ts           # Database queries
@@ -238,7 +238,7 @@ mini-games-platform/
 
 1. **Registration** (`POST /api/auth/register`)
    - Validates Player ID format (3-20 alphanumeric + underscore)
-   - Hashes password with bcrypt (cost factor 12)
+   - Hashes password with bcrypt (cost factor 10)
    - Inserts player into `players` table
    - Creates session JWT → sets `mgp_session` HttpOnly cookie
 
@@ -254,11 +254,11 @@ mini-games-platform/
      playerId: string,      // UUID
      playerHandle: string,  // Player ID
      iat: number,
-     exp: number            // 30 days
+     exp: number            // 7 days
    }
    ```
    - Signed with `SESSION_SECRET` (HS256 via jose)
-   - Cookie: `HttpOnly`, `SameSite=Lax`, `Secure` (production), 30-day expiry
+   - Cookie: `HttpOnly`, `SameSite=Lax`, `Secure` (production), 7-day expiry
 
 4. **Session Verification** (`GET /api/auth/me`)
    - Reads `mgp_session` cookie
@@ -271,9 +271,25 @@ mini-games-platform/
    - Auto-refreshes on focus
 
 #### Rate Limiting
-- In-memory store (`src/lib/auth/rate-limit.ts`)
-- 5 attempts per 15 minutes per IP for login/register
-- Returns `429 TOO_MANY_REQUESTS` with `Retry-After` header
+
+`src/lib/auth/rate-limit.ts` calls the `consume_rate_limit()` database function: an atomic
+fixed-window counter in the `rate_limits` table, shared by every server instance. Keys are
+SHA-256 hashed so raw IPs are not stored. Expired rows are cleaned up opportunistically.
+
+| Endpoint | Key | Limit |
+|----------|-----|-------|
+| `POST /api/auth/login` | IP | 10 / 15 min |
+| `POST /api/auth/register` | IP | 5 / hour |
+| `PATCH /api/players/me` | player | 10 / hour |
+| `POST /api/games/[game]/session` | player | 120 / min |
+| `POST /api/scores` | player, and IP | 60 / min, 240 / min |
+
+- Over the limit: `429 RATE_LIMITED` with `Retry-After`.
+- Store unreachable (3 s timeout): **fail closed** with `503 RATE_LIMIT_UNAVAILABLE`.
+- No extra service or environment variable is needed. Redis (for example Upstash) is a possible
+  replacement if database load ever becomes a concern.
+- The client IP comes from `x-forwarded-for`, which Vercel sets itself. Behind another proxy,
+  make sure it overwrites this header, otherwise clients can spoof it.
 
 ---
 
@@ -285,21 +301,16 @@ mini-games-platform/
 
 ```typescript
 // src/lib/database/supabase.ts
-
-// Admin client (service role key) - BYPASSES RLS
-getSupabaseAdmin() → SupabaseClient
-
-// Anon client (publishable key) - ENFORCES RLS
-getSupabaseAnon() → SupabaseClient
+getSupabaseAdmin() → SupabaseClient   // service-role key, server only, bypasses RLS
 ```
 
-**Critical Rule:** All database **writes** use the admin client (server-only). The anon client is only for reads that RLS permits.
+All database access goes through API routes using this client. There is no browser-side client.
 
 #### Row Level Security (RLS)
-- Enabled on ALL tables: `players`, `games`, `game_scores`, `player_stats`, `game_sessions`
+- Enabled on ALL tables: `players`, `games`, `game_scores`, `player_stats`, `game_sessions`, `daily_goals`, `rate_limits`
 - **NO public policies** — anon key cannot read/write directly
 - All data access goes through API routes using service key
-- `safe_players` view excludes `password_hash` column
+- `safe_players` view excludes `password_hash`; since 0014 it is `security_invoker` and revoked from public roles
 
 #### Migrations
 
@@ -312,6 +323,19 @@ getSupabaseAnon() → SupabaseClient
 | `0005_add_racing.sql` | Add Apex Racing |
 | `0006_add_tank_fight.sql` | Add Tank Fight |
 | `0007_add_tone_drop.sql` | Add Tone Drop |
+| `0008_add_heist_rush.sql` | Add Heist Rush |
+| `0009_add_sky_brawl.sql` | Add Sky Brawl |
+| `0010_add_chase_thief.sql` | Add Chase Thief |
+| `0010_add_daily_goals.sql` | Daily goals table |
+| `0011_add_emergency_landing.sql` | Add Emergency Landing |
+| `0012_add_daily_goals.sql` | Idempotent repeat of the daily goals table |
+| `0013_add_stunt_plane.sql` | Add Stunt Plane, rank-by-time leaderboard |
+| `0014_security_hardening.sql` | Atomic score submission, shared rate limiting, permission lockdown |
+
+**Applying migrations:** run them in the Supabase SQL Editor in file order. Apply `0014`
+**before** deploying the matching code (it is additive; the previous code keeps working).
+Re-running it is safe. Note: two files share the number `0010`, which the Supabase CLI
+(`supabase db push`) treats as a version conflict, so use the SQL Editor.
 
 ---
 
@@ -322,14 +346,23 @@ getSupabaseAnon() → SupabaseClient
 #### Server-Side Validation Flow
 
 ```
-POST /api/scores
-  → getSession() → verify JWT
-  → validateScoreInput() → Zod schema
-  → validateScoreRules() → Game-specific bounds
-  → getSupabaseAdmin() → INSERT game_scores
-  → increment_player_stats() → Update player_stats
-  → Return { isNewPersonalBest, scoreId }
+run starts   → POST /api/games/[game]/session   (single-use token, 12 h lifetime)
+run ends     → POST /api/scores
+                 → verify session cookie, rate limits, Zod schema (token + duration required)
+                 → validateScoreRules()     per-game bounds
+                 → computeMinElapsedMs()    least real time this result needs
+                 → rpc submit_game_score()  ONE database transaction:
+                       lock session row → check owner, game, unused, not expired
+                       → check elapsed time (database clock) → mark session used
+                       → update player_stats → compare personal best → insert score
+                 → daily goal check (outside the transaction, non-fatal)
 ```
+
+Personal bests are derived from `game_scores`; time-ranked games (memory, heist-rush) compare
+`completion_time`. Any database error rolls back the whole transaction.
+
+**What this cannot do:** games run in the browser, so the server cannot replay them. A modified
+client that waits long enough can still submit a plausible fake score.
 
 #### Score Rules (`src/lib/validation/score-rules.ts`)
 
@@ -347,27 +380,14 @@ interface ScoreRule {
 }
 ```
 
-#### Example Rules
-
-| Game | maxScore | minDurationPerPoint | requiresCompletionTime | requiresDifficulty |
-|------|----------|---------------------|------------------------|-------------------|
-| Snake | 10000 | 100 | false | false |
-| 2048 | 1000000 | 50 | false | false |
-| Memory | 100 | — | true | true |
-| Reaction | 5000 | — | false | false |
-| Whack-a-Mole | 1000 | 30 | false | false |
-| Neon Runner | 100000 | 10 | false | false |
-| Brick Blast | 50000 | — | false | false |
-| Apex Racing | 300000 | — | true | false |
-| Tank Fight | 100000 | — | false | false |
-| Tone Drop | 100 | — | false | true |
+The values for every game are in `SCORE_RULES` in that file.
 
 #### Anti-Cheat: Game Sessions
 
-- `POST /api/games/[game]/session` → Returns `{ sessionToken, expiresAt }`
-- Token stored in `game_sessions` table with 5-min expiry
-- Score submission can include `sessionToken` for verification
-- Prevents replay attacks and score fabrication
+A session token is **mandatory** for every score. It is bound to one player and one game, expires
+after 12 hours, and can be consumed once. Client code uses `useScoreSubmit()`:
+call `startRun(gameKey)` whenever a run starts, then `submitScore(...)` when it ends.
+`computeMinElapsedMs()` allows 10 s of network delay.
 
 ---
 
@@ -1024,6 +1044,29 @@ isNewPb = finalScore > (currentPb ?? 0)
 
 ---
 
+### Heist Rush
+
+**Path:** `/games/heist-rush` — Five-stage bank heist (math lock, wire connect, memory code, gold rush, getaway).
+Ranked by total time including penalties (lower is better).
+
+### Sky Brawl
+
+**Path:** `/games/sky-brawl` — 2D aerial dogfight against endless waves. WASD/arrows to fly, Space to shoot. Higher score is better.
+
+### Chase Thief
+
+**Path:** `/games/chase-thief` — 60-second grid chase; each catch scores one point.
+
+### Emergency Landing
+
+**Path:** `/games/emergency-landing` — One 3D final approach; centerline accuracy (70) plus flare bonus (30).
+
+### Stunt Plane Challenge
+
+**Path:** `/games/stunt-plane` — Timed 90 s 3D course of rings and stunts; ranked by score or by finish time.
+
+---
+
 ## API Reference
 
 ### Authentication
@@ -1039,9 +1082,21 @@ isNewPb = finalScore > (currentPb ?? 0)
 
 | Method | Endpoint | Auth | Query/Body | Response |
 |--------|----------|------|------------|----------|
-| POST | `/api/scores` | ✅ | `{ gameKey, score, completionTime?, difficulty?, durationMs?, sessionToken? }` | `{ scoreId, isNewPersonalBest }` |
+| POST | `/api/scores` | ✅ | `{ gameKey, score, durationMs, sessionToken, completionTime?, difficulty? }` | `201 { data: { scoreId, isNewPersonalBest, previousBest, submittedScore } }` |
 | GET | `/api/scores/history` | ✅ | `?game=, &limit=, &offset=` | `{ scores[], total }` |
 | GET | `/api/scores/personal-best` | ✅ | `?game=, &difficulty=` | `{ bests[] }` or `{ best }` |
+
+`durationMs` and `sessionToken` are required.
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| 400 | `VALIDATION_ERROR` | Missing or malformed field |
+| 401 | `UNAUTHORIZED` | Not logged in |
+| 409 | `SESSION_ALREADY_USED` | Token was already consumed |
+| 422 | `INVALID_GAME_SESSION` | Unknown token, or another player's / game's |
+| 422 | `SESSION_EXPIRED` | Older than 12 hours |
+| 422 | `SCORE_REJECTED` | Implausible score, duration or timing |
+| 429 / 503 | `RATE_LIMITED` / `RATE_LIMIT_UNAVAILABLE` | See Rate Limiting |
 
 ### Leaderboards
 
@@ -1144,6 +1199,19 @@ SELECT id, player_id, created_at, updated_at FROM players;
 
 | Function | Purpose |
 |----------|---------|
+| `get_leaderboard(..., p_rank_by)` | Paginated leaderboard |
+| `get_player_rank(..., p_rank_by)` | Single player's rank |
+| `submit_game_score(...)` | Atomic, single-use score submission |
+| `consume_rate_limit(p_key, p_max, p_window_ms)` | Shared rate limiter |
+| `increment_player_stats(p_player_id, p_games_delta, p_play_time_delta)` | Stats update |
+| `update_updated_at_column()` | Trigger function for updated_at |
+
+**Security model:** every function above except the trigger is `SECURITY DEFINER` with
+`search_path = public, pg_temp`, and `EXECUTE` is granted to `service_role` only. Supabase grants
+new functions to `anon` and `authenticated` by default, so **every new function must revoke
+`EXECUTE` from `PUBLIC, anon, authenticated`**.
+
+----------|---------|
 | `get_leaderboard(p_game_key, p_difficulty, p_mode, p_limit, p_offset)` | Paginated leaderboard |
 | `get_player_rank(p_game_key, p_player_handle, p_difficulty, p_mode)` | Single player's rank |
 | `increment_player_stats(p_player_id, p_games_delta, p_play_time_delta)` | Atomic stats update |
@@ -1188,7 +1256,8 @@ import { useScoreSubmit } from '@/features/auth/use-score-submit'
 
 export function <Game>Game() {
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
+  // call startRun('<game>') on every new run; submitScore() needs durationMs
   // ... state, input handling, rendering
 }
 ```
@@ -1277,7 +1346,7 @@ npm run dev
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SESSION_SECRET` (generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`)
    - `NEXT_PUBLIC_APP_URL` (production URL)
-4. Run migrations on production Supabase
+4. Run migrations on production Supabase (including `0014`, **before** this code is deployed)
 5. Deploy
 
 ### Environment Variables
@@ -1295,30 +1364,15 @@ npm run dev
 
 ## Testing
 
-### Run All Tests
-
 ```bash
-npm test
+npm test                 # logic tests (tests/run-tests.mjs)
+npm run test:security    # next build + end-to-end security tests
 ```
 
-### Test Structure
-
-- **Location:** `tests/run-tests.mjs`
-- **Runner:** Node.js with `--experimental-strip-types`
-- **Scope:** Pure logic modules only (`features/*/logic.ts`)
-- **Games Tested:** brick-blast, tank-fight (others have no logic tests yet)
-
-### Adding Tests
-
-Create `src/features/<game>/logic.test.ts`:
-
-```typescript
-import { createInitialState, tick, move } from './logic'
-
-// Test pure functions
-assert.deepEqual(createInitialState(), expectedInitialState)
-assert.equal(tick(state, 100).position, expectedPosition)
-```
+`test:security` starts a throwaway Postgres with Supabase-like roles, applies every migration,
+and runs two app instances against it. It never touches your real project. It needs PostgreSQL
+server binaries (`PG_BIN`, default `/usr/lib/postgresql/16/bin`), `psql`, and
+[PostgREST](https://github.com/PostgREST/postgrest/releases) (`POSTGREST_BIN`). Linux or WSL.
 
 ---
 
@@ -1326,7 +1380,7 @@ assert.equal(tick(state, 100).position, expectedPosition)
 
 The MiniGames Platform is a **production-ready**, **extensible** mini-games platform with:
 
-- ✅ 10 diverse games (classic + original)
+- ✅ 15 games (classic + original)
 - ✅ Secure authentication & sessions
 - ✅ Server-side score validation & anti-cheat
 - ✅ Flexible leaderboard system (4 ranking modes)

@@ -58,7 +58,7 @@ export function StuntPlaneGame() {
   const [cameraMode, setCameraMode] = useState<CameraMode>('third')
 
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   // Fetch personal best
@@ -546,6 +546,7 @@ export function StuntPlaneGame() {
     setComboFlash(false)
     setStuntFlash(null)
     submittedRef.current = false
+    startRun('stunt-plane')
     play('start')
 
     // Regenerate gates in scene
@@ -606,7 +607,7 @@ export function StuntPlaneGame() {
         play('gameOver')
       }
     }, TICK_MS)
-  }, [stopAll, play])
+  }, [stopAll, play, startRun])
 
   // Score submission
   useEffect(() => {

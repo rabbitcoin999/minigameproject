@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { getSession } from '@/lib/auth/session'
 import { scoreSubmissionSchema } from '@/lib/validation/schema'
-import { validateScoreRules } from '@/lib/validation/score-rules'
+import { validateScoreRules, computeMinElapsedMs } from '@/lib/validation/score-rules'
 import { getGameByKey } from '@/lib/database/queries'
 import { submitScore } from '@/lib/database/scores'
 import { checkDailyGoals } from '@/lib/database/goals'
@@ -16,6 +16,15 @@ import {
   serverErrorResponse,
 } from '@/lib/api/response'
 
+const REJECTIONS = {
+  invalid_session: ['Invalid game session.', 422, 'INVALID_GAME_SESSION'],
+  session_used: ['This game session has already been submitted.', 409, 'SESSION_ALREADY_USED'],
+  session_expired: ['This game session has expired.', 422, 'SESSION_EXPIRED'],
+  game_unavailable: ['This game is currently unavailable.', 403, 'GAME_INACTIVE'],
+  invalid_score: ['Invalid score submission.', 422, 'SCORE_REJECTED'],
+  too_fast: ['Score is implausible for the time since the game started.', 422, 'SCORE_REJECTED'],
+} as const
+
 export async function POST(request: NextRequest) {
   try {
     const session = await getSession()
@@ -24,15 +33,15 @@ export async function POST(request: NextRequest) {
     }
 
     // Rate limit: 60 score submissions per minute per player (increased for gameplay flow)
-    const limit = rateLimit(`score:${session.playerId}`, 60, 60 * 1000)
+    const limit = await rateLimit(`score:${session.playerId}`, 60, 60 * 1000)
     if (!limit.allowed) {
-      return rateLimitResponse(limit.resetAt)
+      return rateLimitResponse(limit.resetAt, limit.unavailable)
     }
 
     // Also rate limit by IP to prevent one IP flooding with many accounts
-    const ipLimit = rateLimit(`score-ip:${getClientIp(request.headers)}`, 240, 60 * 1000)
+    const ipLimit = await rateLimit(`score-ip:${getClientIp(request.headers)}`, 240, 60 * 1000)
     if (!ipLimit.allowed) {
-      return rateLimitResponse(ipLimit.resetAt)
+      return rateLimitResponse(ipLimit.resetAt, ipLimit.unavailable)
     }
 
     const body = await request.json().catch(() => null)
@@ -62,30 +71,34 @@ export async function POST(request: NextRequest) {
       score,
       completionTime: completionTime ?? null,
       difficulty: difficulty ?? null,
-      playDurationMs: durationMs ?? null,
+      playDurationMs: durationMs,
     })
 
     if (!validation.valid) {
       return apiError(validation.reason ?? 'Invalid score submission.', 422, 'SCORE_REJECTED')
     }
 
-    // Optional: verify session token if the game issues one
-    if (sessionToken) {
-      const sessionValid = await verifyGameSession(sessionToken, session.playerId, game.id)
-      if (!sessionValid) {
-        return apiError('Invalid or expired game session.', 422, 'INVALID_GAME_SESSION')
-      }
-    }
-
+    // Session checks, consumption, score insert and stats happen in one DB transaction.
     const result = await submitScore({
       playerId: session.playerId,
       gameId: game.id,
+      sessionToken,
       score,
       completionTime: completionTime ?? null,
       difficulty: difficulty ?? null,
-      playDurationMs: durationMs ?? null,
-      sessionToken: sessionToken ?? null,
+      playDurationMs: durationMs,
+      minElapsedMs: computeMinElapsedMs({
+        gameKey,
+        score,
+        completionTime: completionTime ?? null,
+        playDurationMs: durationMs,
+      }),
     })
+
+    if (result.status !== 'ok') {
+      const [message, status, code] = REJECTIONS[result.status]
+      return apiError(message, status, code)
+    }
 
     try {
       await checkDailyGoals(session.playerId, gameKey, score, completionTime ?? null)
@@ -106,24 +119,4 @@ export async function POST(request: NextRequest) {
     console.error('Score submission error:', err)
     return serverErrorResponse('Failed to save score. Please try again.')
   }
-}
-
-async function verifyGameSession(
-  token: string,
-  playerId: string,
-  gameId: string
-): Promise<boolean> {
-  const { getSupabaseAdmin } = await import('@/lib/database/supabase')
-  const supabase = getSupabaseAdmin()
-  const { data, error } = await supabase
-    .from('game_sessions')
-    .select('id, completed, expires_at')
-    .eq('session_token', token)
-    .eq('player_id', playerId)
-    .eq('game_id', gameId)
-    .maybeSingle()
-
-  if (error || !data) return false
-  if (data.completed) return false // session already used
-  return new Date(data.expires_at) > new Date()
 }

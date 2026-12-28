@@ -69,7 +69,7 @@ export function TankFightGame() {
   const fireTouchRef = useRef<number | null>(null)
 
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   // Load personal best
@@ -427,11 +427,12 @@ export function TankFightGame() {
     setState(newState)
     setPhase('playing')
     lastTimeRef.current = 0
-    startTimeRef.current = 0
+    startTimeRef.current = Date.now()
     elapsedRef.current = 0
+    startRun('tank-fight')
     setSaveState(null)
     play('start')
-  }, [play])
+  }, [play, startRun])
 
   const handlePause = useCallback(() => {
     if (phase === 'playing') {
@@ -452,11 +453,12 @@ export function TankFightGame() {
     setState(newState)
     setPhase('playing')
     lastTimeRef.current = 0
-    startTimeRef.current = 0
+    startTimeRef.current = Date.now()
     elapsedRef.current = 0
+    startRun('tank-fight')
     setSaveState(null)
     submittedRef.current = false
-  }, [])
+  }, [startRun])
 
   // Render tank
   const drawTank = (

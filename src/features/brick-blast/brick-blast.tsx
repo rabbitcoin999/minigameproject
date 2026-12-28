@@ -37,9 +37,10 @@ export function BrickBlastGame() {
   const startTimeRef = useRef<number>(0)
   const elapsedRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
   const submittedRef = useRef(false)
+  const runActiveRef = useRef(false)
 
   // Initialize canvas and game state
   useEffect(() => {
@@ -263,6 +264,12 @@ export function BrickBlastGame() {
 
   // Track elapsed time & submit score on game over
   useEffect(() => {
+    if (phase === 'playing' && !runActiveRef.current) {
+      runActiveRef.current = true
+      startTimeRef.current = 0
+      elapsedRef.current = 0
+      startRun('brick-blast')
+    }
     if (phase === 'playing' && startTimeRef.current === 0) {
       startTimeRef.current = Date.now() - elapsedRef.current
     }
@@ -272,6 +279,7 @@ export function BrickBlastGame() {
 
     if (phase === 'gameOver' && !submittedRef.current) {
       submittedRef.current = true
+      runActiveRef.current = false
       const durationMs = elapsedRef.current
       const finalScore = state?.score ?? 0
 
@@ -334,6 +342,7 @@ export function BrickBlastGame() {
         e.preventDefault()
         if (phase === 'gameOver') {
           setState(prev => prev ? restartGame(prev) : prev)
+          runActiveRef.current = false
           setPhase('idle')
           setSaveState(null)
         }
@@ -407,6 +416,7 @@ export function BrickBlastGame() {
   }, [phase])
 
   const handleRestart = useCallback(() => {
+    runActiveRef.current = false
     setState(prev => prev ? restartGame(prev) : prev)
     setPhase('idle')
     setSaveState(null)

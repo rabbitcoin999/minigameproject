@@ -16,9 +16,9 @@ export async function POST(request: NextRequest) {
   try {
     // Rate limit: 5 registrations per hour per IP
     const ip = getClientIp(request.headers)
-    const limit = rateLimit(`register:${ip}`, 5, 60 * 60 * 1000)
+    const limit = await rateLimit(`register:${ip}`, 5, 60 * 60 * 1000)
     if (!limit.allowed) {
-      return rateLimitResponse(limit.resetAt)
+      return rateLimitResponse(limit.resetAt, limit.unavailable)
     }
 
     const body = await request.json().catch(() => null)

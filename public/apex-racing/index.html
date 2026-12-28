@@ -2073,6 +2073,7 @@ function startRace() {
   Sfx.init();
   sessionOffset = (sessionOffset + 1) % 5;
   setupRace(3.4);
+  try { window.parent.postMessage({ source: 'apex-racing', type: 'start' }, location.origin); } catch (e) { /* host not reachable */ }
   clearSkids();
   state = 'countdown';
   $('menu').hidden = true; $('pause').hidden = true; $('result').hidden = true;

@@ -51,8 +51,8 @@ export const scoreSubmissionSchema = z.object({
   score: z.number().int().min(0).max(10_000_000),
   completionTime: z.number().int().min(0).max(86_400_000).nullable().optional(),
   difficulty: z.enum(['easy', 'medium', 'hard']).nullable().optional(),
-  durationMs: z.number().int().min(0).max(86_400_000).optional(),
-  sessionToken: z.string().min(16).max(128).optional(),
+  durationMs: z.number().int().min(0).max(86_400_000),
+  sessionToken: z.string().min(16).max(64),
 })
 
 export type ScoreSubmission = z.infer<typeof scoreSubmissionSchema>

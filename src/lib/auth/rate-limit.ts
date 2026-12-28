@@ -1,61 +1,51 @@
-// Simple in-memory rate limiter.
-// Suitable for single-instance deployments; for production multi-instance,
-// swap the underlying store for Redis or similar.
+// Rate limiting backed by shared storage (Supabase Postgres, migration 0014),
+// so limits hold across all serverless instances. Server-only.
+//
+// Failure behaviour is FAIL CLOSED: if the store cannot be reached, the
+// request is rejected with 503. Every protected endpoint needs the same
+// database anyway, and failing open would remove brute-force protection.
 
-interface RateLimitEntry {
-  count: number
-  resetAt: number
-}
+import { createHash } from 'node:crypto'
+import { getSupabaseAdmin } from '../database/supabase.ts'
 
-const store = new Map<string, RateLimitEntry>()
-
-// Periodically clean expired entries to prevent memory growth.
-// Hard cap: if the map grows too large (e.g. IP-spoofing flood), evict
-// everything expired immediately and, if still oversized, reset entirely.
-const MAX_STORE_SIZE = 10_000
-let lastCleanup = Date.now()
-function cleanup(): void {
-  const now = Date.now()
-  if (store.size < 1000 && now - lastCleanup < 60_000) return
-  lastCleanup = now
-  store.forEach((entry, key) => {
-    if (entry.resetAt < now) {
-      store.delete(key)
-    }
-  })
-  if (store.size > MAX_STORE_SIZE) {
-    store.clear()
-  }
-}
+const STORE_TIMEOUT_MS = 3_000
 
 export interface RateLimitResult {
   allowed: boolean
   remaining: number
   resetAt: number
+  /** true when the shared store could not be consulted */
+  unavailable: boolean
 }
 
-export function rateLimit(
+export async function rateLimit(
   identifier: string,
   maxRequests: number,
   windowMs: number
-): RateLimitResult {
-  cleanup()
-  const now = Date.now()
-  const key = identifier
-  const entry = store.get(key)
+): Promise<RateLimitResult> {
+  try {
+    const { data, error } = await getSupabaseAdmin()
+      .rpc('consume_rate_limit', {
+        // Hashed so raw IP addresses are not stored.
+        p_key: createHash('sha256').update(identifier).digest('hex'),
+        p_max: maxRequests,
+        p_window_ms: windowMs,
+      })
+      .abortSignal(AbortSignal.timeout(STORE_TIMEOUT_MS))
 
-  if (!entry || entry.resetAt < now) {
-    const resetAt = now + windowMs
-    store.set(key, { count: 1, resetAt })
-    return { allowed: true, remaining: maxRequests - 1, resetAt }
+    const row = (data as Array<{ allowed: boolean; remaining: number; reset_at: string }> | null)?.[0]
+    if (error || !row) throw new Error(error?.message ?? 'empty rate limit response')
+
+    return {
+      allowed: row.allowed,
+      remaining: row.remaining,
+      resetAt: new Date(row.reset_at).getTime(),
+      unavailable: false,
+    }
+  } catch (err) {
+    console.error('Rate limit store unavailable:', err instanceof Error ? err.message : err)
+    return { allowed: false, remaining: 0, resetAt: Date.now() + 30_000, unavailable: true }
   }
-
-  if (entry.count >= maxRequests) {
-    return { allowed: false, remaining: 0, resetAt: entry.resetAt }
-  }
-
-  entry.count += 1
-  return { allowed: true, remaining: maxRequests - entry.count, resetAt: entry.resetAt }
 }
 
 export function getClientIp(headers: Headers): string {

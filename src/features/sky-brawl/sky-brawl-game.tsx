@@ -449,7 +449,7 @@ export function SkyBrawlGame() {
   const [isTouch, setIsTouch] = useState(false)
 
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   const playRef = useRef(play)
@@ -609,9 +609,10 @@ export function SkyBrawlGame() {
     const seed = (Math.random() * 0xffffffff) >>> 0
     stateRef.current = startGame(seed)
     submittedRef.current = false
+    startRun('sky-brawl')
     setSaveState(null)
     playRef.current('start')
-  }, [])
+  }, [startRun])
 
   const handlePause = useCallback(() => {
     const cur = stateRef.current

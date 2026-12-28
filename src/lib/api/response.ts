@@ -29,9 +29,11 @@ export function notFoundResponse(message = 'Not found'): NextResponse {
   return apiError(message, 404, 'NOT_FOUND')
 }
 
-export function rateLimitResponse(resetAt: number): NextResponse {
+export function rateLimitResponse(resetAt: number, unavailable = false): NextResponse {
   const retryAfter = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))
-  const res = apiError('Too many requests. Please try again later.', 429, 'RATE_LIMITED')
+  const res = unavailable
+    ? apiError('Service temporarily unavailable. Please try again shortly.', 503, 'RATE_LIMIT_UNAVAILABLE')
+    : apiError('Too many requests. Please try again later.', 429, 'RATE_LIMITED')
   res.headers.set('Retry-After', String(retryAfter))
   return res
 }

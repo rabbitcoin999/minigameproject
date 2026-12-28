@@ -53,7 +53,7 @@ export function RacingGame() {
   const [best, setBest] = useState<number | null>(null)
   const [saveState, setSaveState] = useState<SaveState>(null)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
 
   useEffect(() => {
     if (!player) {
@@ -98,7 +98,9 @@ export function RacingGame() {
       // Only accept results from our own embedded game page.
       if (e.origin !== window.location.origin) return
       if (e.source !== frameRef.current?.contentWindow) return
-      if (isBestMessage(e.data)) {
+      if (e.data?.source === 'apex-racing' && e.data.type === 'start') {
+        startRun('racing')
+      } else if (isBestMessage(e.data)) {
         const lap = Math.round(e.data.bestLapMs)
         setLocalBest((b) => (b === null || lap < b ? lap : b))
       } else if (isFinishMessage(e.data)) handleFinish(e.data)
@@ -107,7 +109,7 @@ export function RacingGame() {
     // The iframe may have announced its stored best before this listener existed: ask again.
     sayHello()
     return () => window.removeEventListener('message', onMessage)
-  }, [handleFinish, sayHello])
+  }, [handleFinish, sayHello, startRun])
 
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === stageRef.current)

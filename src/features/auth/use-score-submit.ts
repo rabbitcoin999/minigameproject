@@ -1,14 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 
 export interface ScoreSubmissionPayload {
   gameKey: string
   score: number
   completionTime?: number | null
   difficulty?: string | null
-  durationMs?: number | null
-  sessionToken?: string | null
+  durationMs: number
 }
 
 export interface ScoreSubmissionResult {
@@ -20,14 +19,27 @@ export interface ScoreSubmissionResult {
 
 export function useScoreSubmit() {
   const [submitting, setSubmitting] = useState(false)
+  const runRef = useRef<Promise<string | null> | null>(null)
+
+  // Call whenever a new run starts. The request runs in the background.
+  const startRun = useCallback((gameKey: string) => {
+    runRef.current = requestGameSession(gameKey)
+  }, [])
 
   const submitScore = async (payload: ScoreSubmissionPayload): Promise<ScoreSubmissionResult> => {
     setSubmitting(true)
+    // Take this run's session before awaiting, so a restart cannot swap it.
+    const run = runRef.current
+    runRef.current = null
     try {
+      const sessionToken = run ? await run : null
+      if (!sessionToken) {
+        return { ok: false, error: 'No game session. Score not saved.' }
+      }
       const res = await fetch('/api/scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, sessionToken }),
       })
       const json = await res.json()
 
@@ -47,11 +59,11 @@ export function useScoreSubmit() {
     }
   }
 
-  return { submitScore, submitting }
+  return { startRun, submitScore, submitting }
 }
 
-// Request a server-issued gameplay session token (used by protected games)
-export async function requestGameSession(gameKey: string): Promise<string | null> {
+// Request a server-issued gameplay session token
+async function requestGameSession(gameKey: string): Promise<string | null> {
   try {
     const res = await fetch(`/api/games/${gameKey}/session`, { method: 'POST' })
     if (!res.ok) return null

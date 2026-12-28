@@ -57,7 +57,7 @@ export function ChaseThiefGame() {
   const heldDirsRef = useRef<Set<Direction>>(new Set())
   const submittedRef = useRef(false)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   useEffect(() => {
@@ -87,6 +87,7 @@ export function ChaseThiefGame() {
     setSaveState(null)
     setCatchFlash(false)
     submittedRef.current = false
+    startRun('chase-thief')
     play('start')
 
     intervalRef.current = setInterval(() => {
@@ -105,7 +106,7 @@ export function ChaseThiefGame() {
         return next
       })
     }, TICK_MS)
-  }, [stopAll, play])
+  }, [stopAll, play, startRun])
 
   // Game-over score submission with a ref guard — exactly one submission per run.
   useEffect(() => {

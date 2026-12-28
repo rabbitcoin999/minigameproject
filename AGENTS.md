@@ -36,7 +36,7 @@ pnpm dev                                 # dev server on http://localhost:3000
 - `src/features/auth/use-score-submit.ts` — `submitScore({ gameKey, score, durationMs, ... })`
 - `src/lib/sound/sound-types.ts` — allowed `SoundId`: `'click' | 'start' | 'score' | 'combo' | 'gameOver'`
 - `supabase/migrations/NNNN_add_<game>.sql` — one INSERT into `games` per game, always
-  `ON CONFLICT (game_key) DO NOTHING` (idempotent). Numbering is per-project; next is **0011**.
+  `ON CONFLICT (game_key) DO NOTHING` (idempotent). Numbering is per-project; next is **0015**.
 - `tests/run-tests.mjs` — plain-node test runner (assert-based, no framework). Add a
   `// ---------- <game> ----------` section with imports from the game's logic.ts + a
   `validateScoreRules` plausibility test.
@@ -54,6 +54,9 @@ pnpm dev                                 # dev server on http://localhost:3000
 
 ## UI patterns that must be kept
 
+- **Game sessions**: call `startRun('<game>')` from `useScoreSubmit()` on EVERY new run; scores without
+  a session are rejected. `submitScore` requires `durationMs`, which must not exceed real time.
+- **DB functions**: revoke EXECUTE from `PUBLIC, anon, authenticated`; grant to `service_role` only.
 - **Score submission**: single submit per run via a `submittedRef` guard in a `useEffect` gated on
   `phase === 'over'`; submit `durationMs` = actual play duration.
 - **Game loop**: `setInterval` calling pure `tick(state, dtMs)`; stop interval on game over.

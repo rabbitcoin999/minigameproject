@@ -1,14 +1,14 @@
 # MiniGames Platform
 
-A complete online mini-games platform where players register with a **Player ID + password** (no email), play five classic games, save scores automatically, and compete on global leaderboards.
+A complete online mini-games platform where players register with a **Player ID + password** (no email), play 15 games, save scores automatically, and compete on global leaderboards.
 
 ## Features
 
-- 🎮 **Six fully playable games**: Snake, 2048, Memory Game, Reaction Test, Whack-a-Mole, Neon Runner
+- 🎮 **15 games**: Snake, 2048, Memory Game, Reaction Test, Whack-a-Mole, Neon Runner, Brick Blast, Apex Racing, Tank Fight, Tone Drop, Heist Rush, Sky Brawl, Chase Thief, Emergency Landing, Stunt Plane Challenge
 - 🔐 **Custom Player ID authentication** — no email or Google account required
 - 🏆 **Global leaderboards** per game, with difficulty splits for Memory
 - 📊 **Player profiles & statistics** — personal bests, play counts, recent history
-- 🛡️ **Security-first**: Argon2-grade password hashing (bcrypt), HTTP-only session cookies, rate limiting, server-side score validation & anti-cheat
+- 🛡️ **Security-first**: bcrypt password hashing, HTTP-only session cookies, shared rate limiting, single-use game sessions, atomic score submission
 - 📱 **Responsive dark-themed UI** for desktop, tablet, and mobile
 
 ## Tech Stack
@@ -55,23 +55,15 @@ cp .env.example .env
 
 ### 4. Apply database migrations
 
-Open the Supabase Dashboard → **SQL Editor** and run the migration files in order:
+Open the Supabase Dashboard → **SQL Editor** and run **every** file in `supabase/migrations/`
+in file-name order, up to `0014_security_hardening.sql`. (Two files are numbered `0010`, so
+`supabase db push` reports a conflict.)
 
-1. `supabase/migrations/0001_initial_schema.sql`
-2. `supabase/migrations/0002_leaderboard_functions.sql`
+The migrations create the tables, the 15 games, Row Level Security with no public policies, and
+server-only database functions (leaderboards, atomic score submission, rate limiting).
 
-Or with the Supabase CLI:
-
-```bash
-supabase db push
-```
-
-The migrations create:
-- `players`, `games`, `game_scores`, `player_stats`, `game_sessions` tables
-- Prepopulated 5 games in the `games` table
-- Indexes for leaderboard and history queries
-- **Row Level Security (RLS) enabled on all tables with no public policies** — the publishable key cannot read/write directly; all data access goes through API routes using the service key
-- Leaderboard RPC functions (`get_leaderboard`, `get_player_rank`, `increment_player_stats`)
+**Upgrading an existing deployment:** apply `0014` first, then deploy the code. No new
+environment variables are required. Without `0014`, login and score endpoints return 503.
 
 ### 5. Run the dev server
 
@@ -93,7 +85,7 @@ npm start
 1. Push the repository to GitHub.
 2. Import the project in Vercel.
 3. Add the environment variables from `.env.example` in **Project → Settings → Environment Variables** (use your production Supabase credentials and a fresh `SESSION_SECRET`).
-4. Run the SQL migrations against your production Supabase project.
+4. Run the SQL migrations against your production Supabase project (before deploying new code).
 5. Deploy. Vercel detects Next.js automatically.
 
 ## Project Structure
@@ -103,7 +95,7 @@ src/
 ├── app/
 │   ├── (public)/          # Home, games, leaderboard, login, register
 │   ├── (protected)/       # Profile, statistics (login required)
-│   ├── games/             # The five game pages
+│   ├── games/             # The 15 game pages
 │   └── api/               # REST API (auth, scores, leaderboard, players)
 ├── components/            # Shared UI (layout, navigation, cards, buttons)
 ├── features/              # One folder per game + auth (logic + UI separated)
@@ -126,7 +118,7 @@ tests/                     # Pure logic unit tests (run with `npm test`)
 
 ### 1. Tailwind content paths must include `src/features/`
 
-**Why:** All five game UIs live in `src/features/<game>/`. If you add a new game there and forget to add `src/features/**` to `tailwind.config.ts` → `content`, **none of its CSS classes will be generated** and the game will render as invisible/broken divs.
+**Why:** All game UIs live in `src/features/<game>/`. If you add a new game there and forget to add `src/features/**` to `tailwind.config.ts` → `content`, **none of its CSS classes will be generated** and the game will render as invisible/broken divs.
 
 ```typescript
 // tailwind.config.ts
@@ -225,7 +217,7 @@ Answer these before coding:
 - `'use client'`
 - Import logic from Step 1
 - Handle input (keyboard/touch)
-- Use `useAuth()` + `useScoreSubmit()` for score saving
+- Use `useAuth()` + `useScoreSubmit()`: call `startRun('<game>')` on every new run, then `submitScore()` with `durationMs`
 - Display `phase` states: idle → playing → paused/result → over
 - Show personal best, progress, controls
 
@@ -331,14 +323,14 @@ npm run dev
 | POST | `/api/auth/login` | ❌ | Log in (playerId, password) |
 | POST | `/api/auth/logout` | ✅ | Clear session cookie |
 | GET | `/api/auth/me` | ✅ | Current user |
-| POST | `/api/scores` | ✅ | Submit score (gameKey, score, completionTime?, difficulty?, durationMs?, sessionToken?) |
+| POST | `/api/scores` | ✅ | Submit score (gameKey, score, durationMs, sessionToken **required**; completionTime?, difficulty?) |
 | GET | `/api/scores/history` | ✅ | Paginated history (?game=, ?limit=, ?offset=) |
 | GET | `/api/scores/personal-best` | ✅ | All PBs or one (?game=, ?difficulty=) |
 | GET | `/api/leaderboard/[game]` | ❌ | Top 100 (?difficulty=, ?page=, ?pageSize=) |
 | GET | `/api/leaderboard/[game]/me` | ✅ | Your rank on board |
 | GET/PATCH | `/api/players/me` | ✅ | Profile / rename |
 | GET | `/api/players/me/statistics` | ✅ | Aggregate stats |
-| POST | `/api/games/[game]/session` | ✅ | Server-issued gameplay session token (anti-cheat) |
+| POST | `/api/games/[game]/session` | ✅ | Single-use session token, **required** for every score |
 
 ---
 
@@ -347,7 +339,8 @@ npm run dev
 ```bash
 npm run lint          # ESLint
 npx tsc --noEmit      # Type checking
-npm test              # Pure logic unit tests (23 tests)
+npm test              # Pure logic unit tests
+npm run test:security # End-to-end security tests (see PROJECT_DOCUMENTATION.md)
 ```
 
 Game logic modules (`features/*/logic.ts`) are pure functions — unit test with any runner.
@@ -359,7 +352,7 @@ Game logic modules (`features/*/logic.ts`) are pure functions — unit test with
 1. `POST /api/auth/login` → server verifies bcrypt hash → creates JWT with `{playerId, playerHandle, exp}` → signs with `SESSION_SECRET` → sets `mgp_session` cookie (HttpOnly, SameSite=Lax, Secure in prod)
 2. Browser sends cookie automatically on every request
 3. `useAuth()` hook calls `GET /api/auth/me` → server verifies JWT → returns `{player: {id, playerId, createdAt}}`
-4. `POST /api/scores` → server reads session via `getSession()` → validates input + score rules → inserts with service key
+4. `POST /api/scores` → server reads session via `getSession()` → validates input + score rules → `submit_game_score()` transaction consumes the game session and saves
 
 ---
 

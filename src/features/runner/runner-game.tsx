@@ -35,7 +35,7 @@ export function RunnerGame() {
   const startTimeRef = useRef<number>(0)
   const elapsedRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   // Load personal best
@@ -60,9 +60,10 @@ export function RunnerGame() {
     submittedRef.current = false
     startTimeRef.current = Date.now()
     elapsedRef.current = 0
+    startRun('runner')
     play('start')
     viewportRef.current?.start()
-  }, [play])
+  }, [play, startRun])
 
   const pauseGame = useCallback(() => {
     if (phase === 'running') {

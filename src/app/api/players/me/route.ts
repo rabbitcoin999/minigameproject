@@ -8,7 +8,9 @@ import {
   zodErrorResponse,
   unauthorizedResponse,
   serverErrorResponse,
+  rateLimitResponse,
 } from '@/lib/api/response'
+import { rateLimit } from '@/lib/auth/rate-limit'
 
 export async function GET() {
   try {
@@ -41,6 +43,12 @@ export async function PATCH(request: NextRequest) {
     const session = await getSession()
     if (!session) {
       return unauthorizedResponse()
+    }
+
+    // Rate limit: 10 renames per hour per player
+    const limit = await rateLimit(`rename:${session.playerId}`, 10, 60 * 60 * 1000)
+    if (!limit.allowed) {
+      return rateLimitResponse(limit.resetAt, limit.unavailable)
     }
 
     const body = await request.json().catch(() => null)

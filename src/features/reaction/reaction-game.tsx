@@ -23,10 +23,11 @@ export function ReactionGame() {
   const [best, setBest] = useState<number | null>(null)
   const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error' | 'guest' | null>(null)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const runStartRef = useRef<number>(0)
   const readyAtRef = useRef<number>(0)
   const clickAtRef = useRef<number>(0)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   useEffect(() => {
@@ -65,9 +66,11 @@ export function ReactionGame() {
     setRound(1)
     setLastTime(null)
     setSaveState(null)
+    runStartRef.current = performance.now()
+    startRun('reaction')
     play('start')
     startRound()
-  }, [startRound, play])
+  }, [startRound, play, startRun])
 
   const finishGame = useCallback(
     (times: number[]) => {
@@ -79,6 +82,7 @@ export function ReactionGame() {
         submitScore({
           gameKey: 'reaction',
           score: avg,
+          durationMs: Math.round(performance.now() - runStartRef.current),
         }).then((result) => {
           if (result.ok) {
             setSaveState('saved')

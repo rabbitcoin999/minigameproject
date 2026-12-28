@@ -31,7 +31,7 @@ export function MemoryGame() {
   const startRef = useRef<number>(0)
   const unflipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const { player } = useAuth()
-  const { submitScore } = useScoreSubmit()
+  const { startRun, submitScore } = useScoreSubmit()
   const { play } = useSound()
 
   const loadBest = useCallback((d: Difficulty) => {
@@ -79,6 +79,7 @@ export function MemoryGame() {
     setMismatchFlash(false)
     setPhase('playing')
     startRef.current = Date.now()
+    startRun('memory')
     play('start')
     timerRef.current = setInterval(() => {
       setElapsedMs(Date.now() - startRef.current)
@@ -120,6 +121,7 @@ export function MemoryGame() {
           score: outcome.moves,
           completionTime: Math.round(completionMs),
           difficulty,
+          durationMs: Math.round(completionMs),
         }).then((result) => {
           if (result.ok) {
             setSaveState('saved')

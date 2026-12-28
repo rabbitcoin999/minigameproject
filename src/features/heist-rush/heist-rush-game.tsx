@@ -9,7 +9,7 @@ import React, {
 } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/features/auth/use-auth'
-import { useScoreSubmit, requestGameSession } from '@/features/auth/use-score-submit'
+import { useScoreSubmit } from '@/features/auth/use-score-submit'
 import { useSound } from '@/lib/sound/sound-context'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,12 +56,11 @@ const StageComponents: Record<string, React.ComponentType<StageComponentProps>> 
 
 export function HeistRushGame() {
   const { player } = useAuth()
-  const { submitScore, submitting } = useScoreSubmit()
+  const { startRun, submitScore, submitting } = useScoreSubmit()
   const { play } = useSound()
 
   // Game state
   const [gameState, setGameState] = useState<HeistRushGameState>(() => createInitialGameState())
-  const [sessionToken, setSessionToken] = useState<string | null>(null)
   const [personalBest, setPersonalBest] = useState<number | null>(null)
   const [isNewPb, setIsNewPb] = useState(false)
   const [saveState, setSaveState] = useState<'saving' | 'saved' | 'error' | 'guest' | null>(null)
@@ -121,14 +120,13 @@ export function HeistRushGame() {
   }, [gameState.phase, animate])
 
   // Request session token when starting
-  const handleStart = useCallback(async () => {
-    const token = await requestGameSession('heist-rush')
-    setSessionToken(token)
+  const handleStart = useCallback(() => {
+    startRun('heist-rush')
     setGameState((prev) => startGame(prev))
     startTimeRef.current = performance.now()
     pausedTimeRef.current = 0
     play('start')
-  }, [play])
+  }, [play, startRun])
 
   // Handle stage completion
   const handleStageComplete = useCallback(
@@ -183,7 +181,6 @@ export function HeistRushGame() {
           completionTime: Math.round(finalTime),
           difficulty: null,
           durationMs: Math.round(finalTime),
-          sessionToken,
         }).then((result) => {
           if (result.ok) {
             setSaveState('saved')
@@ -209,12 +206,11 @@ export function HeistRushGame() {
         }
       }
     }
-  }, [gameState.phase, gameState.totalPenaltiesMs, player, submitScore, sessionToken, personalBest, play])
+  }, [gameState.phase, gameState.totalPenaltiesMs, player, submitScore, personalBest, play])
 
   // Reset game
   const handleReset = useCallback(() => {
     setGameState(createInitialGameState())
-    setSessionToken(null)
     setSaveState(null)
     setIsNewPb(false)
     setDisplayTotalTime(0)

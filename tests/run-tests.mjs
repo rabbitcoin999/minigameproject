@@ -2474,7 +2474,7 @@ test('daily goals: score comparisons match goal direction', () => {
   )
   assert.match(
     check,
-    /query\.lte\('target_score', completionTime\)/,
+    /query\.gte\('target_score', completionTime\)/,
     'completion-time goals must complete when time <= target',
   )
   assert.doesNotMatch(
